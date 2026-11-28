@@ -124,13 +124,28 @@ class ChartView @JvmOverloads constructor(
                 drawAxisPriceLabels(canvas)
                 drawAxisGuideTimeLabels(canvas)
                 touchIndicatorDrawable.draw(canvas)
-				secondTouchIndicatorDrawable.draw(canvas)
+				if (onRangeSelected != null) secondTouchIndicatorDrawable.draw(canvas)
             }
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
 		if (state != State.DATA) return super.onTouchEvent(event)
+		if (onRangeSelected == null) {
+			return when (event.actionMasked) {
+				MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+					parent?.requestDisallowInterceptTouchEvent(true)
+					updateTouch(event.x - paddingLeft)
+					true
+				}
+				MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+					clearSelection(dispatchCallback = true)
+					parent?.requestDisallowInterceptTouchEvent(false)
+					true
+				}
+				else -> super.onTouchEvent(event)
+			}
+		}
 		when (event.actionMasked) {
 			MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> {
 				parent?.requestDisallowInterceptTouchEvent(true)

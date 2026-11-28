@@ -30,6 +30,7 @@ import com.tonapps.chainkit.core.chain.model.account.Asset
 import com.tonapps.core.components.tokenChainImageUrl
 import com.tonapps.trading.asTokenEntity
 import com.tonapps.trading.displayChainName
+import com.tonapps.trading.omnistonBuyTokens
 import com.tonapps.trading.omnistonSellTokens
 import com.tonapps.wallet.data.events.tx.model.TxEvent
 import com.tonapps.wallet.localization.Localization
@@ -157,8 +158,13 @@ internal fun StockAssetDetailsScreen(
 							hasBalance = hasBalance,
 							tradeAvailable = data.tradeAvailable,
 							onSwapClick = {
-								val (from, to) = data.details.asset.omnistonSellTokens()
-								onOpenSwap(data.details.asset.id, null, from, to)
+								if (hasBalance) {
+									val (from, to) = data.details.asset.omnistonSellTokens()
+									onOpenSwap(data.details.asset.id, null, from, to)
+								} else {
+									val (from, to) = data.details.asset.omnistonBuyTokens()
+									onOpenSwap(null, data.details.asset.id, from, to)
+								}
 							},
 							onSendClick = { onOpenSend(data.details.asset.id, data.details.asset.asTokenEntity.address) },
 							onReceiveClick = { onOpenReceive(assetId, data.details.asset.asTokenEntity) },

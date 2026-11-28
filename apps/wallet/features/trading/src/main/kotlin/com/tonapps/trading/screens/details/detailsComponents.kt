@@ -62,7 +62,6 @@ import com.tonapps.extensions.locale
 import com.tonapps.icu.CurrencyFormatter
 import com.tonapps.icu.Formatter
 import com.tonapps.trading.formatChartTime
-import com.tonapps.trading.percentDiffColor
 import com.tonapps.uikit.icon.UIKitIcon
 import com.tonapps.wallet.localization.Localization
 import ui.components.moon.ButtonColorsPrimary
@@ -352,6 +351,7 @@ private fun AnimatedChartDiff(
     percentText: String,
     deltaPriceText: String,
     periodCaption: String,
+	diffColor: Color,
 ) {
     val offsetMotion = tween<IntOffset>(durationMillis = 200, easing = FastOutSlowInEasing)
     val fadeMotion = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
@@ -360,7 +360,7 @@ private fun AnimatedChartDiff(
         percentText = percentText,
         deltaPriceText = deltaPriceText,
         periodCaption = periodCaption,
-        diffColor = percentText.percentDiffColor(),
+        diffColor = diffColor,
     )
     AnimatedContent(
         targetState = display,
@@ -471,6 +471,11 @@ private fun ChartHeader(
     val deltaPriceText =
         CurrencyFormatter.formatFiat(currencyCode, deltaPrice.toBigDecimal()).toString()
 
+	val diffColor = when {
+		deltaPrice < 0f -> UIKit.colorScheme.accent.red
+		deltaPrice > 0f -> UIKit.colorScheme.accent.green
+		else -> UIKit.colorScheme.text.secondary
+	}
     val isScrubbing = selectedPoint != null && !selectedPoint.isEmpty
 
     Column(
@@ -504,7 +509,7 @@ private fun ChartHeader(
                         percentText = percentText,
                         deltaPriceText = deltaPriceText,
                         periodCaption = periodOrTimeCaption,
-                        diffColor = percentText.percentDiffColor(),
+                        diffColor = diffColor,
                     )
                 } else {
                     AnimatedChartDiff(
@@ -513,6 +518,7 @@ private fun ChartHeader(
                         percentText = percentText,
                         deltaPriceText = deltaPriceText,
                         periodCaption = periodOrTimeCaption,
+						diffColor = diffColor,
                     )
                 }
             }
