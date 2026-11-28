@@ -30,7 +30,6 @@ import com.tonapps.chainkit.core.chain.model.account.Asset
 import com.tonapps.core.components.tokenChainImageUrl
 import com.tonapps.trading.asTokenEntity
 import com.tonapps.trading.displayChainName
-import com.tonapps.trading.omnistonBuyTokens
 import com.tonapps.trading.omnistonSellTokens
 import com.tonapps.wallet.data.events.tx.model.TxEvent
 import com.tonapps.wallet.localization.Localization
@@ -141,7 +140,6 @@ internal fun StockAssetDetailsScreen(
                         chartPeriod = data?.chartPeriod ?: AssetDetailsFeature.InitialChartPeriod,
                         perps = data?.perps ?: AssetPerpsState.Hidden,
                         assetSymbol = asset?.symbol.orEmpty(),
-                        showSend = hasBalance,
                         showCashBuy = fiatEnabled && isMultichainWallet && data?.buyWithCardAvailable == true,
                         showCashSell = fiatEnabled && isMultichainWallet && hasBalance && data?.sellToCardAvailable == true,
                         onOpenToken = onOpenToken,
@@ -150,29 +148,22 @@ internal fun StockAssetDetailsScreen(
                         onOpenTxDetails = onOpenTxDetails,
                         onSeeAllActivities = onSeeAllActivities,
                         onOpenPerpMarket = onOpenPerpMarket,
-                        onSendClick = {
-                            asset?.let { onOpenSend(it.id, it.asTokenEntity.address) }
-                        },
-                        onReceiveClick = {
-                            asset?.let { onOpenReceive(assetId, it.asTokenEntity) }
-                        },
                         onCashBuyClick = { asset?.let { onBuyWithCard(it.id) } },
                         onCashSellClick = { asset?.let { onSellToCard(it.id) } },
                     )
-                    if (data != null && data.tradeAvailable) {
-                        AssetDetailsBottomBar(
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            hasBalance = hasBalance,
-                            onBuyClick = {
-                                val (from, to) = data.details.asset.omnistonBuyTokens()
-                                onOpenSwap(null, data.details.asset.id, from, to)
-                            },
-                            onSellClick = {
-                                val (from, to) = data.details.asset.omnistonSellTokens()
-                                onOpenSwap(data.details.asset.id, null, from, to)
-                            },
-                        )
-                    }
+                    if (data != null) {
+						AssetDetailsBottomBar(
+							modifier = Modifier.align(Alignment.BottomCenter),
+							hasBalance = hasBalance,
+							tradeAvailable = data.tradeAvailable,
+							onSwapClick = {
+								val (from, to) = data.details.asset.omnistonSellTokens()
+								onOpenSwap(data.details.asset.id, null, from, to)
+							},
+							onSendClick = { onOpenSend(data.details.asset.id, data.details.asset.asTokenEntity.address) },
+							onReceiveClick = { onOpenReceive(assetId, data.details.asset.asTokenEntity) },
+						)
+					}
                 }
             }
         }
@@ -192,7 +183,6 @@ private fun StockAssetDetailsData(
     chartPeriod: ChartPeriod,
     perps: AssetPerpsState = AssetPerpsState.Hidden,
     assetSymbol: String,
-    showSend: Boolean = false,
     showCashBuy: Boolean = false,
     showCashSell: Boolean = false,
     onOpenToken: (token: TokenEntity, eventsOnly: Boolean) -> Unit,
@@ -201,8 +191,6 @@ private fun StockAssetDetailsData(
     onOpenTxDetails: (tx: TxEvent, actionIndex: Int) -> Unit,
     onSeeAllActivities: () -> Unit = {},
     onOpenPerpMarket: (marketIndex: Int, symbol: String) -> Unit = { _, _ -> },
-    onSendClick: () -> Unit = {},
-    onReceiveClick: () -> Unit = {},
     onCashBuyClick: () -> Unit = {},
     onCashSellClick: () -> Unit = {},
 ) {
@@ -230,11 +218,8 @@ private fun StockAssetDetailsData(
                 Spacer(modifier = Modifier.height(16.dp))
             }
             AssetActionButtonsRow(
-                showSend = showSend,
                 showCashBuy = showCashBuy,
                 showCashSell = showCashSell,
-                onSendClick = onSendClick,
-                onReceiveClick = onReceiveClick,
                 onCashBuyClick = onCashBuyClick,
                 onCashSellClick = onCashSellClick,
             )
@@ -333,7 +318,6 @@ private fun StockAssetDetailsScreenPreview() {
                     currencyCode = "USD",
                     chartData = previewChartData,
                     chartPeriod = ChartPeriod.month,
-                    showSend = true,
                     showCashBuy = true,
                     showCashSell = true,
                     onOpenToken = { _, _ -> },
