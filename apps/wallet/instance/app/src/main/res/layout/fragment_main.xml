@@ -15,12 +15,6 @@
         android:layout_height="wrap_content"
         android:visibility="gone"/>
 
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/tab_multichain_header"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:visibility="gone"/>
-
     <uikit.widget.BottomTabsView
         android:id="@+id/bottom_tabs"
         android:layout_width="match_parent"
