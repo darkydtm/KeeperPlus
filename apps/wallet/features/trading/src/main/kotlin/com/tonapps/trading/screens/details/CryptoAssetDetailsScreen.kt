@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.tonapps.blockchain.model.legacy.TokenEntity
 import com.tonapps.chainkit.core.chain.model.account.Asset
 import com.tonapps.core.components.tokenChainImageUrl
-import com.tonapps.trading.AssetPerpMarket
 import com.tonapps.trading.asTokenEntity
 import com.tonapps.trading.displayChainName
 import com.tonapps.trading.omnistonBuyTokens
@@ -73,7 +72,6 @@ internal fun CryptoAssetDetailsScreen(
     onToggleVisibility: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
     onRefresh: () -> Unit = {},
-    onOpenPerpMarket: (marketIndex: Int, symbol: String) -> Unit,
     onBack: () -> Unit,
 ) {
     val data = state as? AssetDetailsState.Data
@@ -158,8 +156,6 @@ internal fun CryptoAssetDetailsScreen(
                         currencyCode = data?.currencyCode ?: "",
                         chartData = data?.chartData,
                         chartPeriod = data?.chartPeriod ?: AssetDetailsFeature.InitialChartPeriod,
-                        perps = data?.perps ?: AssetPerpsState.Hidden,
-                        assetSymbol = asset?.symbol.orEmpty(),
                         apyBadge = data?.apyBadge,
                         showCashBuy = fiatEnabled && data?.buyWithCardAvailable == true,
                         showCashSell = fiatEnabled && hasBalance && data?.sellToCardAvailable == true,
@@ -171,7 +167,6 @@ internal fun CryptoAssetDetailsScreen(
                         onOpenEarnVault = onOpenEarnVault,
                         onOpenUnverifiedInfo = onOpenUnverifiedInfo,
                         onSeeAllActivities = onSeeAllActivities,
-                        onOpenPerpMarket = onOpenPerpMarket,
                         onCashBuyClick = { asset?.let { onBuyWithCard(it.id) } },
                         onCashSellClick = { asset?.let { onSellToCard(it.id) } },
                     )
@@ -214,8 +209,6 @@ private fun CryptoAssetDetailsData(
     currencyCode: String,
     chartData: List<ChartPoint>?,
     chartPeriod: ChartPeriod,
-    perps: AssetPerpsState = AssetPerpsState.Hidden,
-    assetSymbol: String,
     apyBadge: AssetApyBadge? = null,
     showCashBuy: Boolean = false,
     showCashSell: Boolean = false,
@@ -227,7 +220,6 @@ private fun CryptoAssetDetailsData(
     onOpenEarnVault: (network: String, vaultId: String) -> Unit,
     onOpenUnverifiedInfo: () -> Unit = {},
     onSeeAllActivities: () -> Unit = {},
-    onOpenPerpMarket: (marketIndex: Int, symbol: String) -> Unit = { _, _ -> },
     onCashBuyClick: () -> Unit = {},
     onCashSellClick: () -> Unit = {},
 ) {
@@ -268,13 +260,6 @@ private fun CryptoAssetDetailsData(
         } else {
             DetailsBalanceSectionShimmer()
         }
-
-        PerpsSection(
-            state = perps,
-            assetSymbol = assetSymbol,
-            imageUrl = imageUrl,
-            onOpenMarket = onOpenPerpMarket,
-        )
 
         sections?.recentEvents?.let {
             EventsSection(
@@ -337,8 +322,6 @@ private fun CryptoAssetDetailsScreenPreview() {
                     sections = previewAssetDetailsSections,
                     imageUrl = "",
                     chainImageUrl = null,
-                    perps = AssetPerpsState.Banner(AssetPerpMarket(1, "TON", 10)),
-                    assetSymbol = "TON",
                     currencyCode = "USD",
                     chartData = previewChartData,
                     chartPeriod = ChartPeriod.month,

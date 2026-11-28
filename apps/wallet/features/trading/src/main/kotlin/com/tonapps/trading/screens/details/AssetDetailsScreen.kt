@@ -102,7 +102,6 @@ fun AssetDetailsScreen(
             onToggleVisibility = { feature.sendAction(AssetDetailsAction.ToggleVisibility) },
             onToggleFavorite = { feature.sendAction(AssetDetailsAction.ToggleFavorite) },
             onRefresh = { feature.sendAction(AssetDetailsAction.PullToRefresh) },
-            onOpenPerpMarket = onOpenPerpMarket,
             onBack = onBack,
         )
     }

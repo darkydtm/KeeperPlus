@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ui.theme.pressScale
 import ui.components.moon.MoonLoader
@@ -27,6 +28,8 @@ fun MoonAccentButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     icon: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    singleLine: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -39,7 +42,7 @@ fun MoonAccentButton(
         shape = size.shape,
         colors = buttonColors,
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-        contentPadding = remember { PaddingValues(horizontal = 16.dp, vertical = 8.dp) },
+        contentPadding = contentPadding,
         interactionSource = interactionSource,
     ) {
         if (loading) {
@@ -53,7 +56,9 @@ fun MoonAccentButton(
 
             Text(
                 text = text,
-                style = size.textStyle
+                style = size.textStyle,
+                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
             )
         }
     }

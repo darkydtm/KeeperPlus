@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -555,9 +556,10 @@ internal fun AssetDetailsBottomBar(
 	onReceiveClick: () -> Unit = {},
 ) {
 	MoonBottomBar(modifier = modifier) {
-		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.swap), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = tradeAvailable, onClick = onSwapClick)
-		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.send), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = hasBalance, onClick = onSendClick)
-		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.receive), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, onClick = onReceiveClick)
+		val contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.swap), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = tradeAvailable, contentPadding = contentPadding, singleLine = true, onClick = onSwapClick)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.send), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = hasBalance, contentPadding = contentPadding, singleLine = true, onClick = onSendClick)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.receive), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, contentPadding = contentPadding, singleLine = true, onClick = onReceiveClick)
 	}
 }
 
