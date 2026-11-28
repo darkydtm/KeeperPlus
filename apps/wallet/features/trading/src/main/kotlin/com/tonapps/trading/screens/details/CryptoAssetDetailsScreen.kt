@@ -144,7 +144,6 @@ internal fun CryptoAssetDetailsScreen(
                 },
             ) {
                 val hasBalance = data?.sections?.balance != null
-                val isMultichainWallet = data?.isMultichainWallet == true
                 Box(modifier = Modifier.fillMaxSize()) {
                     CryptoAssetDetailsData(
                         modifier = Modifier
@@ -162,7 +161,6 @@ internal fun CryptoAssetDetailsScreen(
                         perps = data?.perps ?: AssetPerpsState.Hidden,
                         assetSymbol = asset?.symbol.orEmpty(),
                         apyBadge = data?.apyBadge,
-                        showSend = hasBalance,
                         showCashBuy = fiatEnabled && data?.buyWithCardAvailable == true,
                         showCashSell = fiatEnabled && hasBalance && data?.sellToCardAvailable == true,
                         onOpenToken = onOpenToken,
@@ -174,29 +172,27 @@ internal fun CryptoAssetDetailsScreen(
                         onOpenUnverifiedInfo = onOpenUnverifiedInfo,
                         onSeeAllActivities = onSeeAllActivities,
                         onOpenPerpMarket = onOpenPerpMarket,
-                        onSendClick = {
-                            asset?.let { onOpenSend(it.id, it.asTokenEntity.address) }
-                        },
-                        onReceiveClick = {
-                            asset?.let { onOpenReceive(assetId, it.asTokenEntity) }
-                        },
                         onCashBuyClick = { asset?.let { onBuyWithCard(it.id) } },
                         onCashSellClick = { asset?.let { onSellToCard(it.id) } },
                     )
-                    if (data != null && data.tradeAvailable) {
-                        AssetDetailsBottomBar(
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            hasBalance = hasBalance,
-                            onBuyClick = {
-                                val (from, to) = data.details.asset.omnistonBuyTokens()
-                                onOpenSwap(null, data.details.asset.id, from, to)
-                            },
-                            onSellClick = {
-                                val (from, to) = data.details.asset.omnistonSellTokens()
-                                onOpenSwap(data.details.asset.id, null, from, to)
-                            },
-                        )
-                    }
+                    if (data != null) {
+						AssetDetailsBottomBar(
+							modifier = Modifier.align(Alignment.BottomCenter),
+							hasBalance = hasBalance,
+							tradeAvailable = data.tradeAvailable,
+							onSwapClick = {
+								if (hasBalance) {
+									val (from, to) = data.details.asset.omnistonSellTokens()
+									onOpenSwap(data.details.asset.id, null, from, to)
+								} else {
+									val (from, to) = data.details.asset.omnistonBuyTokens()
+									onOpenSwap(null, data.details.asset.id, from, to)
+								}
+							},
+							onSendClick = { onOpenSend(data.details.asset.id, data.details.asset.asTokenEntity.address) },
+							onReceiveClick = { onOpenReceive(assetId, data.details.asset.asTokenEntity) },
+						)
+					}
                 }
             }
         }
@@ -221,7 +217,6 @@ private fun CryptoAssetDetailsData(
     perps: AssetPerpsState = AssetPerpsState.Hidden,
     assetSymbol: String,
     apyBadge: AssetApyBadge? = null,
-    showSend: Boolean = false,
     showCashBuy: Boolean = false,
     showCashSell: Boolean = false,
     onOpenToken: (token: TokenEntity, eventsOnly: Boolean) -> Unit,
@@ -233,8 +228,6 @@ private fun CryptoAssetDetailsData(
     onOpenUnverifiedInfo: () -> Unit = {},
     onSeeAllActivities: () -> Unit = {},
     onOpenPerpMarket: (marketIndex: Int, symbol: String) -> Unit = { _, _ -> },
-    onSendClick: () -> Unit = {},
-    onReceiveClick: () -> Unit = {},
     onCashBuyClick: () -> Unit = {},
     onCashSellClick: () -> Unit = {},
 ) {
@@ -266,11 +259,8 @@ private fun CryptoAssetDetailsData(
                 Spacer(modifier = Modifier.height(16.dp))
             }
             AssetActionButtonsRow(
-                showSend = showSend,
                 showCashBuy = showCashBuy,
                 showCashSell = showCashSell,
-                onSendClick = onSendClick,
-                onReceiveClick = onReceiveClick,
                 onCashBuyClick = onCashBuyClick,
                 onCashSellClick = onCashSellClick,
             )
@@ -352,7 +342,6 @@ private fun CryptoAssetDetailsScreenPreview() {
                     currencyCode = "USD",
                     chartData = previewChartData,
                     chartPeriod = ChartPeriod.month,
-                    showSend = true,
                     showCashBuy = true,
                     showCashSell = true,
                     onOpenToken = { _, _ -> },

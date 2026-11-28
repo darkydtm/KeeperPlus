@@ -60,6 +60,15 @@
                 android:text="@string/start_import_wallet"
                 android:textAppearance="@style/TextAppearance.Label1" />
 
+            <Button
+                android:id="@+id/settings"
+                style="@style/Widget.App.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/offsetMedium"
+                android:text="@string/settings"
+                android:textAppearance="@style/TextAppearance.Label1" />
+
             <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/terms"
                 android:layout_width="match_parent"
