@@ -6,12 +6,14 @@ import android.view.ViewGroup
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
 import com.tonapps.tonkeeper.koin.walletViewModel
 import com.tonapps.tonkeeper.ui.base.WalletContextScreen
+import com.tonapps.tonkeeper.ui.screen.main.MainScreen
 import com.tonapps.tonkeeper.ui.screen.browser.main.BrowserMainScreen
 import com.tonapps.tonkeeper.ui.screen.browser.more.BrowserMoreScreen
 import com.tonapps.tonkeeper.ui.screen.browser.search.BrowserSearchScreen
@@ -72,12 +74,16 @@ class BrowserBaseScreen(wallet: WalletEntity): WalletContextScreen(R.layout.frag
         childFragmentManager.commitNow {
             add(CONTAINER_ID, fragment)
         }
+        searchContainerView.isVisible = false
+        (parentFragment as? MainScreen)?.updateTabHeader()
     }
 
     fun removeFragment(fragment: BaseFragment) {
         childFragmentManager.commitNow {
             remove(fragment)
         }
+        searchContainerView.isVisible = childFragmentManager.fragments.lastOrNull() is BrowserMainScreen
+        (parentFragment as? MainScreen)?.updateTabHeader()
     }
 
     fun openCategory(category: String) {

@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.gestures.scrollBy
@@ -240,7 +239,6 @@ private fun ShelvesContent(
         topBar = {
             MoonSearchCell(
                 modifier = Modifier
-                    .statusBarsPadding()
                     .padding(top = 16.dp, bottom = 8.dp),
                 placeholder = stringResource(Localization.search_by_ticker),
                 onClick = onOpenSearch

@@ -3,11 +3,8 @@ package com.tonapps.tonkeeper.ui.screen.browser.main
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
-import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatTextView
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.airbnb.lottie.LottieAnimationView
@@ -197,10 +194,6 @@ class BrowserMainScreen(wallet: WalletEntity): WalletContextScreen(R.layout.frag
         collectFlow(viewModel.uiConnectedItemsFlow, ::setConnectedList)
         collectFlow(viewModel.uiExploreItemsFlow, exploreAdapter::submitList)
 
-        baseViewModel?.insetsRootFlow?.let { insets ->
-            collectFlow(insets, ::onApplyWindowInsets)
-        }
-
         baseViewModel?.let { baseVM ->
             collectFlow(baseVM.pendingChainFlow.filterNotNull()) { network ->
                 viewModel.applyChainFromDeepLink(network) { applied ->
@@ -222,13 +215,6 @@ class BrowserMainScreen(wallet: WalletEntity): WalletContextScreen(R.layout.frag
 				clickTab(connectedTabView, animated = false)
 			}
 		}
-    }
-
-    private fun onApplyWindowInsets(insets: WindowInsetsCompat) {
-        val statusInsets = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-        headerView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            topMargin = statusInsets.top
-        }
     }
 
     override fun smoothScrollToTop() {

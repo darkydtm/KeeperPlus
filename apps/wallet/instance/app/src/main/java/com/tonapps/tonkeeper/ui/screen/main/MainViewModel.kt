@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.tonapps.extensions.MutableEffectFlow
 import com.tonapps.tonkeeper.Environment
 import com.tonapps.tonkeeper.ui.base.BaseWalletVM
+import com.tonapps.tonkeeper.ui.screen.wallet.main.WalletViewModel
 import com.tonapps.tonkeeperx.R
 import com.tonapps.wallet.api.API
 import com.tonapps.wallet.data.account.AccountRepository
@@ -49,6 +50,14 @@ class MainViewModel(
             prefetchTabs(wallet, itemId)
         }
         currentWallet = wallet
+    }
+
+    fun selectAdjacentWallet(wallet: WalletEntity, offset: Int) {
+        viewModelScope.launch {
+            val ids = accountRepository.getWallets().map { it.id }
+            val next = WalletViewModel.findAdjacentWalletId(ids, wallet.id, offset) ?: return@launch
+            accountRepository.setSelectedWallet(next)
+        }
     }
 
     private fun prefetchTabs(wallet: WalletEntity, itemId: Int) {
