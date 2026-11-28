@@ -3,6 +3,12 @@ package com.tonapps.tonkeeper.ui.screen.main
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.annotation.LayoutRes
@@ -26,6 +32,12 @@ import com.tonapps.wallet.data.backup.BackupRepository
 import org.koin.android.ext.android.inject
 import com.tonapps.tonkeeper.ui.screen.browser.base.BrowserBaseScreen
 import com.tonapps.portfolio.PortfolioFragment
+import com.tonapps.portfolio.screens.wallet.components.WalletTopBar
+import com.tonapps.tonkeeper.Environment
+import com.tonapps.wallet.data.multichain.account.McAccountRepository
+import com.tonapps.wallet.data.multichain.wallet.McWalletEntity
+import com.tonapps.wallet.data.settings.SettingsRepository
+import ui.theme.MoonTheme
 import com.tonapps.tonkeeper.ui.screen.wallet.main.WalletScreen
 import com.tonapps.trading.screens.shelves.ShelvesFragment
 import com.tonapps.tonkeeper.ui.screen.root.RootEvent
@@ -142,6 +154,12 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
     private lateinit var bottomTabsView: BottomTabsView
     private lateinit var tabWalletHeader: WalletHeaderView
     private val backupRepository: BackupRepository by inject()
+    private val mcAccountRepository: McAccountRepository by inject()
+    private val settingsRepository: SettingsRepository by inject()
+    private val environment: Environment by inject()
+    private lateinit var tabMultichainHeader: ComposeView
+    private var multichainWallet by mutableStateOf<McWalletEntity?>(null)
+    private var multichainSettingsBadge by mutableStateOf(false)
     private var selectedWallet: WalletEntity? = null
 
     val visibleTabFragment: Fragment?
@@ -175,9 +193,41 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
             }
         }
         tabWalletHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTabHeader() }
-        collectFlow(combine(viewModel.selectedWalletFlow.filterNotNull(), backupRepository.stream) { wallet, backups ->
-            wallet.hasPrivateKey && backups.none { it.walletId == wallet.id }
+        tabMultichainHeader = view.findViewById<ComposeView>(R.id.tab_multichain_header).apply {
+            consumeWindowInsets = false
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTabHeader() }
+            setContent {
+                MoonTheme(colorScheme = environment.theme) {
+                    multichainWallet?.let { wallet ->
+                        WalletTopBar(
+                            wallet = wallet,
+                            onWalletClick = { (activity as? NavigationDelegate)?.onOpenWalletsList() },
+                            onScanClick = { (activity as? NavigationDelegate)?.onOpenScanner() },
+                            onHistoryClick = { (activity as? NavigationDelegate)?.onOpenHistory() },
+                            onSettingsClick = { (activity as? NavigationDelegate)?.onOpenSettings() },
+                            settingsBadge = multichainSettingsBadge,
+                        )
+                    }
+                }
+            }
+        }
+        viewLifecycleOwner.collectFlow(combine(viewModel.selectedWalletFlow, backupRepository.stream) { wallet, backups ->
+            wallet != null && wallet.hasPrivateKey && backups.none { it.walletId == wallet.id }
         }, tabWalletHeader::setDot)
+        viewLifecycleOwner.collectFlow(combine(
+            viewModel.selectedWalletFlow,
+            settingsRepository.walletPrefsChangedFlow,
+            mcAccountRepository.refreshTrigger,
+            backupRepository.stream,
+        ) { wallet, _, _, backups ->
+            val mcWallet = wallet?.takeIf { it.type == WalletType.Multichain }?.let { mcAccountRepository.getWallet(it.id) }
+            mcWallet to (mcWallet != null && !mcWallet.isHardware && backups.none { it.walletId == mcWallet.id })
+        }) { (wallet, badge) ->
+            multichainWallet = wallet
+            multichainSettingsBadge = badge
+            updateTabHeader()
+        }
 
         bottomTabsView = view.findViewById(R.id.bottom_tabs)
         bottomTabsView.setBgColor(requireContext().backgroundPageColor)
@@ -225,7 +275,7 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
                 utm = it.utm,
             ))
         }
-        collectFlow(viewModel.selectedWalletFlow.filterNotNull()) { wallet ->
+        viewLifecycleOwner.collectFlow(viewModel.selectedWalletFlow.filterNotNull()) { wallet ->
             applyWallet(wallet)
             setFragment(bottomTabsView.selectedItemId, wallet, null, false)
         }
@@ -260,6 +310,7 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
     private fun applyWallet(wallet: WalletEntity) {
         selectedWallet = wallet
         tabWalletHeader.setWallet(wallet.label)
+        updateTabHeader()
         val walletChanged = currentWalletId != null && currentWalletId != wallet.id
         if (walletChanged && fragments.isNotEmpty()) {
             childFragmentManager.removeAllFragments()
@@ -407,12 +458,19 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
     }
 
     fun updateTabHeader() {
-        if (!this::tabWalletHeader.isInitialized || view == null) return
+        if (!this::tabWalletHeader.isInitialized || !this::tabMultichainHeader.isInitialized || view == null) return
         val fragment = visibleTabFragment
         val show = fragment is ShelvesFragment || (fragment is BrowserBaseScreen && !fragment.canGoBack)
-        tabWalletHeader.isVisible = show
+        val isMultichain = selectedWallet?.type == WalletType.Multichain
+        val showMultichain = show && isMultichain && multichainWallet?.id == selectedWallet?.id
+        tabWalletHeader.isVisible = show && !isMultichain
+        tabMultichainHeader.isVisible = showMultichain
         view?.findViewById<View>(R.id.child_fragment)?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            val top = if (show) tabWalletHeader.height else 0
+            val top = when {
+                showMultichain -> tabMultichainHeader.height
+                show && !isMultichain -> tabWalletHeader.height
+                else -> 0
+            }
             if (topMargin != top) topMargin = top
         }
     }

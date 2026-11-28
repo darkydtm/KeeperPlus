@@ -18,7 +18,7 @@ import com.tonapps.core.extensions.walletColor
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun WalletTopBar(
+fun WalletTopBar(
     modifier: Modifier = Modifier,
     wallet: McWalletEntity,
     onWalletClick: () -> Unit,
