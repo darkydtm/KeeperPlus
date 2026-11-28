@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,7 +100,8 @@ internal fun ChartSection(
     onOpenEarnVault: (network: String, vaultId: String) -> Unit,
     apyBadge: AssetApyBadge? = null,
 ) {
-    var selectedPoint by remember { mutableStateOf<ChartPoint?>(null) }
+    var selectedPoint by remember(chartPeriod) { mutableStateOf<ChartPoint?>(null) }
+	var selectedRange by remember(chartPeriod) { mutableStateOf<Pair<ChartPoint, ChartPoint>?>(null) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -144,6 +146,7 @@ internal fun ChartSection(
 
         ChartHeader(
             selectedPoint = selectedPoint,
+			selectedRange = selectedRange,
             chartData = chartData,
             chartPeriod = chartPeriod,
             currencyCode = currencyCode,
@@ -158,6 +161,7 @@ internal fun ChartSection(
             data = chartData,
             isSquare = chartPeriod == ChartPeriod.hour,
             onPointSelected = { selectedPoint = it },
+			onRangeSelected = { selectedRange = it },
         )
         ChartPeriodSelector(
             chartPeriod = chartPeriod,
@@ -201,6 +205,7 @@ private fun AssetChart(
     data: List<ChartPoint>?,
     isSquare: Boolean = false,
     onPointSelected: ((ChartPoint?) -> Unit)? = null,
+	onRangeSelected: ((Pair<ChartPoint, ChartPoint>?) -> Unit)? = null,
 ) {
     val locale = LocalContext.current.locale
     val formatAxisPrice = remember(currencyCode) {
@@ -219,17 +224,20 @@ private fun AssetChart(
         }
     }
     val emptyText = stringResource(Localization.no_price_data_available)
+    key(chartPeriod) {
     AndroidView(
         modifier = modifier,
         factory = { context -> ChartView(context) },
         update = { view ->
             view.emptyText = emptyText
-            view.setData(data, isSquare)
             view.onPointSelected = onPointSelected
+			view.onRangeSelected = onRangeSelected
+			view.setData(data, isSquare)
             view.formatAxisPrice = formatAxisPrice
             view.formatAxisTime = formatAxisTime
         },
     )
+	}
 }
 
 @Composable
@@ -406,6 +414,7 @@ private fun ChartPeriod.showsYearInChartCaption(): Boolean =
 @Composable
 private fun ChartHeader(
     selectedPoint: ChartPoint?,
+	selectedRange: Pair<ChartPoint, ChartPoint>?,
     chartData: List<ChartPoint>?,
     chartPeriod: ChartPeriod,
     currencyCode: String,
@@ -415,7 +424,8 @@ private fun ChartHeader(
     val points = chartData?.filter { !it.isEmpty } ?: emptyList()
     val lastPoint = points.lastOrNull()
     val activePrice = when {
-        selectedPoint != null && !selectedPoint.isEmpty -> selectedPoint.price
+        selectedRange != null -> selectedRange.second.price
+		selectedPoint != null && !selectedPoint.isEmpty -> selectedPoint.price
         lastPoint != null -> lastPoint.price
         else -> null
     }
@@ -436,19 +446,24 @@ private fun ChartHeader(
         } else {
             ""
         }
-    val periodOrTimeCaption = formattedChartTime.ifEmpty {
+    val rangeCaption = selectedRange?.let { (start, end) ->
+		listOf(start, end).joinToString(" - ") { point ->
+			point.date.formatChartTime(locale, includeTime = chartPeriod.showsTimeInChartCaption(), includeYear = chartPeriod.showsYearInChartCaption())
+		}
+	}
+	val periodOrTimeCaption = rangeCaption ?: formattedChartTime.ifEmpty {
         stringResource(chartPeriodCaptionRes(chartPeriod))
     }
 
     val (percent, deltaPrice) = if (points.isEmpty() || activePrice == null) {
         0f to 0f
     } else {
-        val firstPrice = points.first().price
-        val percent = (activePrice - firstPrice) / firstPrice * 100f
+        val firstPrice = selectedRange?.first?.price ?: points.first().price
+        val percent = if (firstPrice == 0f) 0f else (activePrice - firstPrice) / firstPrice * 100f
         percent to (activePrice - firstPrice)
     }
 
-    val percentText = if (activePrice != null) {
+    val percentText = if (activePrice != null && (selectedRange?.first?.price ?: points.firstOrNull()?.price) != 0f) {
         Formatter.percent(percent)
     } else {
         ""
@@ -526,43 +541,30 @@ private fun chartPeriodCaptionRes(period: ChartPeriod): Int = when (period) {
 
 @Composable
 internal fun AssetDetailsBottomBar(
-    modifier: Modifier = Modifier,
-    hasBalance: Boolean,
-    onBuyClick: () -> Unit = {},
-    onSellClick: () -> Unit = {},
+	modifier: Modifier = Modifier,
+	hasBalance: Boolean,
+	tradeAvailable: Boolean = true,
+	onSwapClick: () -> Unit = {},
+	onSendClick: () -> Unit = {},
+	onReceiveClick: () -> Unit = {},
 ) {
-    MoonBottomBar(modifier = modifier) {
-        MoonAccentButton(
-            modifier = Modifier.weight(1f),
-            text = stringResource(Localization.buy),
-            size = ButtonSizeLarge,
-            buttonColors = ButtonColorsPrimary,
-            onClick = onBuyClick,
-        )
-        if (hasBalance) {
-            MoonAccentButton(
-                modifier = Modifier.weight(1f),
-                text = stringResource(Localization.sell),
-                size = ButtonSizeLarge,
-                buttonColors = ButtonColorsPrimary,
-                onClick = onSellClick,
-            )
-        }
-    }
+	MoonBottomBar(modifier = modifier) {
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.swap), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = tradeAvailable, onClick = onSwapClick)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.send), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = hasBalance, onClick = onSendClick)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.receive), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, onClick = onReceiveClick)
+	}
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun AssetActionButtonsRow(
     modifier: Modifier = Modifier,
-    showSend: Boolean,
     showCashBuy: Boolean,
     showCashSell: Boolean,
-    onSendClick: () -> Unit = {},
-    onReceiveClick: () -> Unit = {},
     onCashBuyClick: () -> Unit = {},
     onCashSellClick: () -> Unit = {},
 ) {
+	if (!showCashBuy && !showCashSell) return
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -570,20 +572,6 @@ internal fun AssetActionButtonsRow(
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (showSend) {
-            AssetActionButton(
-                modifier = Modifier.weight(1f).testTag("trade_asset_details_send"),
-                painter = painterResource(UIKitIcon.ic_link_small_16),
-                title = stringResource(Localization.send),
-                onClick = onSendClick,
-            )
-        }
-        AssetActionButton(
-            modifier = Modifier.weight(1f).testTag("trade_asset_details_receive"),
-            painter = painterResource(UIKitIcon.ic_qr_code_16),
-            title = stringResource(Localization.receive),
-            onClick = onReceiveClick,
-        )
         if (showCashBuy) {
             AssetActionButton(
                 modifier = Modifier.weight(1f),
@@ -643,10 +631,10 @@ private fun AssetActionButton(
 private fun AssetActionButtonsRowPreview() {
     ThemedPreview {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssetActionButtonsRow(showSend = true, showCashBuy = true, showCashSell = true)
-            AssetActionButtonsRow(showSend = true, showCashBuy = false, showCashSell = false)
-            AssetActionButtonsRow(showSend = false, showCashBuy = true, showCashSell = false)
-            AssetActionButtonsRow(showSend = false, showCashBuy = false, showCashSell = false)
+            AssetActionButtonsRow(showCashBuy = true, showCashSell = true)
+            AssetActionButtonsRow(showCashBuy = false, showCashSell = false)
+            AssetActionButtonsRow(showCashBuy = true, showCashSell = false)
+            AssetActionButtonsRow(showCashBuy = false, showCashSell = false)
         }
     }
 }

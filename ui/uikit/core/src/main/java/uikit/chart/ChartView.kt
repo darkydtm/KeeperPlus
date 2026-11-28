@@ -24,6 +24,7 @@ class ChartView @JvmOverloads constructor(
 
     private val chartDrawable = ChartDrawable(context)
     private val touchIndicatorDrawable = TouchIndicatorDrawable(context)
+	private val secondTouchIndicatorDrawable = TouchIndicatorDrawable(context)
     private val loadingDrawable = LoadingDrawable(context)
     private val emptyDrawable = EmptyChartDrawable(context)
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -41,6 +42,8 @@ class ChartView @JvmOverloads constructor(
     private var lastChartPayload: List<ChartPoint>? = null
 
     var onPointSelected: ((ChartPoint?) -> Unit)? = null
+	var onRangeSelected: ((Pair<ChartPoint, ChartPoint>?) -> Unit)? = null
+	private var selectedRange: Pair<ChartPoint, ChartPoint>? = null
 
     var emptyText: String
         get() = emptyDrawable.text
@@ -70,6 +73,7 @@ class ChartView @JvmOverloads constructor(
         labelPaint.typeface = Typeface.MONOSPACE
         background = chartDrawable
         touchIndicatorDrawable.callback = this
+		secondTouchIndicatorDrawable.callback = this
         loadingDrawable.callback = this
         emptyDrawable.callback = this
     }
@@ -100,6 +104,7 @@ class ChartView @JvmOverloads constructor(
     override fun verifyDrawable(who: Drawable): Boolean {
         return super.verifyDrawable(who) ||
                 who == touchIndicatorDrawable ||
+				who == secondTouchIndicatorDrawable ||
                 who == loadingDrawable ||
                 who == emptyDrawable
     }
@@ -119,30 +124,50 @@ class ChartView @JvmOverloads constructor(
                 drawAxisPriceLabels(canvas)
                 drawAxisGuideTimeLabels(canvas)
                 touchIndicatorDrawable.draw(canvas)
+				secondTouchIndicatorDrawable.draw(canvas)
             }
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (state != State.DATA) return super.onTouchEvent(event)
-        return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN,
-            MotionEvent.ACTION_MOVE -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
-                updateTouch(event.x - paddingLeft)
-                true
-            }
+		if (state != State.DATA) return super.onTouchEvent(event)
+		when (event.actionMasked) {
+			MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> {
+				parent?.requestDisallowInterceptTouchEvent(true)
+				updateTouches(event, -1)
+			}
+			MotionEvent.ACTION_POINTER_UP -> updateTouches(event, event.actionIndex)
+			MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+				clearSelection(dispatchCallback = true)
+				parent?.requestDisallowInterceptTouchEvent(false)
+			}
+		}
+		return true
+	}
 
-            MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_CANCEL -> {
-                clearSelection(dispatchCallback = true)
-                parent?.requestDisallowInterceptTouchEvent(false)
-                true
-            }
+	private fun updateTouches(event: MotionEvent, excludedIndex: Int) {
+		val indices = (0 until event.pointerCount).filter { it != excludedIndex }.take(2)
+		if (indices.isEmpty()) return
+		val x = event.getX(indices[0]) - paddingLeft
+		updateTouch(x)
+		val secondX = indices.getOrNull(1)?.let { event.getX(it) - paddingLeft }
+		val second = secondX?.let { findPointAtX(it) }
+		if (second != null && secondX != null) {
+			secondTouchIndicatorDrawable.setData(secondX, chartDrawable.getDotY(second))
+			val first = findPointAtX(x)
+			val range = first?.let { if (x <= secondX) it to second else second to it }
+			selectRange(range)
+		} else {
+			secondTouchIndicatorDrawable.setData(-1f, -1f)
+			selectRange(null)
+		}
+	}
 
-            else -> super.onTouchEvent(event)
-        }
-    }
+	private fun selectRange(range: Pair<ChartPoint, ChartPoint>?) {
+		if (selectedRange == range) return
+		selectedRange = range
+		onRangeSelected?.invoke(range)
+	}
 
     private fun applyChartAreaBoundsIfNeeded() {
         val top = chartAreaTopInset.toInt().coerceAtMost(maxOf(0, height - 1))
@@ -160,6 +185,7 @@ class ChartView @JvmOverloads constructor(
         chartDrawable.setBounds(0, top, width, bottom)
         // The touch indicator line extends through the bottom time-axis zone.
         touchIndicatorDrawable.setBounds(0, top, width, height)
+		secondTouchIndicatorDrawable.setBounds(0, top, width, height)
         loadingDrawable.setBounds(0, top, width, bottom)
     }
 
@@ -247,6 +273,8 @@ class ChartView @JvmOverloads constructor(
             selectedPoint = null
         }
         touchIndicatorDrawable.setData(-1f, -1f)
+		secondTouchIndicatorDrawable.setData(-1f, -1f)
+		selectRange(null)
     }
 
     private fun List<ChartPoint>.toChartPayload(): List<ChartPoint> {
