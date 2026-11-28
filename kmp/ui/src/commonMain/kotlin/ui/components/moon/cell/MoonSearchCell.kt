@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wallet.crypto.trustapp.common.ui.components.MoonEditText
 import org.jetbrains.compose.resources.painterResource
@@ -67,6 +68,7 @@ fun MoonSearchCell(
     isFocusOnStart: Boolean = false,
     onSearch: ((String) -> Unit)? = onChanged,
     onClick: (() -> Unit)? = null,
+    contentEndPadding: Dp = 0.dp,
 ) {
     val state = remember { mutableStateOf(false) }
 
@@ -110,7 +112,7 @@ fun MoonSearchCell(
                 tint = UIKit.colorScheme.icon.secondary
             )
 
-            Box {
+            Box(modifier = Modifier.padding(end = contentEndPadding)) {
                 MoonEditText(
                     value = text,
                     enabled = if (onClick != null) false else enabled,

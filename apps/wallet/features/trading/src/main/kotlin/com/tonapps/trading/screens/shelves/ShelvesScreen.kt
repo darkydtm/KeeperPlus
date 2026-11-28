@@ -239,7 +239,8 @@ private fun ShelvesContent(
         topBar = {
             MoonSearchCell(
                 modifier = Modifier
-                    .padding(top = 16.dp, end = 96.dp, bottom = 8.dp),
+                    .padding(top = 16.dp, end = 112.dp, bottom = 8.dp),
+                contentEndPadding = 16.dp,
                 placeholder = stringResource(Localization.search_by_ticker),
                 onClick = onOpenSearch
             )

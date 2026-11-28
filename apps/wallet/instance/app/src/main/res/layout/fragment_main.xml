@@ -11,26 +11,30 @@
 
     <FrameLayout
         android:id="@+id/tab_actions"
-        android:layout_width="112dp"
+        android:layout_width="120dp"
         android:layout_height="@dimen/barHeight"
         android:layout_gravity="top|end"
         android:visibility="gone">
 
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/tab_history"
-            android:layout_width="@dimen/iconSize"
-            android:layout_height="@dimen/iconSize"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center_vertical|end"
-            android:layout_marginEnd="64dp"
+            android:layout_marginEnd="72dp"
+            android:background="@drawable/bg_content_20"
+            android:padding="10dp"
             android:src="@drawable/ic_clock_outline_28"
             android:tint="?attr/iconSecondaryColor" />
 
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/tab_settings"
-            android:layout_width="@dimen/iconSize"
-            android:layout_height="@dimen/iconSize"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center_vertical|end"
             android:layout_marginEnd="@dimen/offsetMedium"
+            android:background="@drawable/bg_content_20"
+            android:padding="10dp"
             android:src="@drawable/ic_gear_outline_28"
             android:tint="?attr/iconSecondaryColor" />
 
@@ -39,7 +43,7 @@
             android:layout_width="6dp"
             android:layout_height="6dp"
             android:layout_gravity="center_vertical|end"
-            android:layout_marginEnd="10dp"
+            android:layout_marginEnd="20dp"
             android:translationY="-14dp"
             android:visibility="gone" />
     </FrameLayout>

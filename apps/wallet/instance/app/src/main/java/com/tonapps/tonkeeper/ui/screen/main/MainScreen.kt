@@ -406,6 +406,21 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
         val inset = statusBarInset ?: ViewCompat.getRootWindowInsets(root)
             ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: root.statusBarHeight
         tabActions.isVisible = show
+        val density = resources.displayMetrics.density
+        val buttonSize = ((if (fragment is BrowserBaseScreen) 32 else 48) * density).toInt()
+        val iconPadding = ((if (fragment is BrowserBaseScreen) 4 else 10) * density).toInt()
+        val history = root.findViewById<View>(R.id.tab_history)
+        val settings = root.findViewById<View>(R.id.tab_settings)
+        listOf(history, settings).forEach { button ->
+            button.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                width = buttonSize
+                height = buttonSize
+            }
+            button.setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
+        }
+        history.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            marginEnd = ((if (fragment is BrowserBaseScreen) 56 else 72) * density).toInt()
+        }
         tabActions.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             topMargin = inset + if (fragment is ShelvesFragment) (8 * resources.displayMetrics.density).toInt() else 0
         }
