@@ -19,8 +19,11 @@ import com.tonapps.tonkeeper.extensions.removeAllFragments
 import com.tonapps.tonkeeper.koin.serverFlags
 import com.tonapps.tonkeeper.ui.base.BaseWalletScreen
 import com.tonapps.tonkeeper.ui.base.ScreenContext
-import com.tonapps.tonkeeper.ui.component.wallet.WalletHeaderView
-import com.tonapps.tonkeeper.ui.screen.watchonly.WatchInfoScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import uikit.drawable.DotDrawable
+import uikit.extensions.setMoonOnClickListener
+import uikit.extensions.statusBarHeight
 import com.tonapps.core.navigation.NavigationDelegate
 import com.tonapps.wallet.data.backup.BackupRepository
 import org.koin.android.ext.android.inject
@@ -140,9 +143,8 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
     private var currentWalletId: String? = null
 
     private lateinit var bottomTabsView: BottomTabsView
-    private lateinit var tabWalletHeader: WalletHeaderView
+    private lateinit var tabActions: View
     private val backupRepository: BackupRepository by inject()
-    private var selectedWallet: WalletEntity? = null
 
     val visibleTabFragment: Fragment?
         get() = childFragmentManager.fragments.find { !it.isHidden && !it.isDetached }
@@ -154,30 +156,22 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
         super.onViewCreated(view, savedInstanceState)
         childFragmentManager.removeAllFragments()
 
-        tabWalletHeader = view.findViewById(R.id.tab_wallet_header)
-        tabWalletHeader.onWalletClick = { (activity as? NavigationDelegate)?.onOpenWalletsList() }
-        tabWalletHeader.onScanClick = {
-            selectedWallet?.let { wallet ->
-                if (wallet.type != WalletType.Multichain && wallet.isWatchOnly) {
-                    navigation?.add(WatchInfoScreen.newInstance(wallet))
-                } else if (wallet.type == WalletType.Multichain) {
-                    (activity as? NavigationDelegate)?.onOpenScanner()
-                } else {
-                    rootViewModel.openCamera(wallet)
-                }
-            }
+        tabActions = view.findViewById(R.id.tab_actions)
+        view.findViewById<View>(R.id.tab_history).setMoonOnClickListener {
+            (activity as? NavigationDelegate)?.onOpenHistory()
         }
-        tabWalletHeader.onHistoryClick = { (activity as? NavigationDelegate)?.onOpenHistory() }
-        tabWalletHeader.onSettingsClick = { (activity as? NavigationDelegate)?.onOpenSettings() }
-        tabWalletHeader.doWalletSwipe = { right ->
-            selectedWallet?.takeIf { it.type != WalletType.Multichain }?.let {
-                viewModel.selectAdjacentWallet(it, if (right) -1 else 1)
-            }
+        view.findViewById<View>(R.id.tab_settings).setMoonOnClickListener {
+            (activity as? NavigationDelegate)?.onOpenSettings()
         }
-        tabWalletHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTabHeader() }
+        val settingsDot = view.findViewById<View>(R.id.tab_settings_dot)
+        settingsDot.background = DotDrawable(requireContext())
         collectFlow(combine(viewModel.selectedWalletFlow.filterNotNull(), backupRepository.stream) { wallet, backups ->
             wallet.hasPrivateKey && backups.none { it.walletId == wallet.id }
-        }, tabWalletHeader::setDot)
+        }) { settingsDot.isVisible = it }
+        ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            updateTabHeader(insets.getInsets(WindowInsetsCompat.Type.statusBars()).top)
+            insets
+        }
 
         bottomTabsView = view.findViewById(R.id.bottom_tabs)
         bottomTabsView.setBgColor(requireContext().backgroundPageColor)
@@ -258,8 +252,6 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
     }
 
     private fun applyWallet(wallet: WalletEntity) {
-        selectedWallet = wallet
-        tabWalletHeader.setWallet(wallet.label)
         val walletChanged = currentWalletId != null && currentWalletId != wallet.id
         if (walletChanged && fragments.isNotEmpty()) {
             childFragmentManager.removeAllFragments()
@@ -406,14 +398,19 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
         }
     }
 
-    fun updateTabHeader() {
-        if (!this::tabWalletHeader.isInitialized || view == null) return
+    fun updateTabHeader(statusBarInset: Int? = null) {
+        val root = view ?: return
+        if (!this::tabActions.isInitialized) return
         val fragment = visibleTabFragment
         val show = fragment is ShelvesFragment || (fragment is BrowserBaseScreen && !fragment.canGoBack)
-        tabWalletHeader.isVisible = show
-        view?.findViewById<View>(R.id.child_fragment)?.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            val top = if (show) tabWalletHeader.height else 0
-            if (topMargin != top) topMargin = top
+        val inset = statusBarInset ?: ViewCompat.getRootWindowInsets(root)
+            ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: root.statusBarHeight
+        tabActions.isVisible = show
+        tabActions.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            topMargin = inset + if (fragment is ShelvesFragment) (8 * resources.displayMetrics.density).toInt() else 0
+        }
+        root.findViewById<View>(R.id.child_fragment).updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            topMargin = if (show) inset else 0
         }
     }
 
