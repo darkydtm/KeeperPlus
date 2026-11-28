@@ -51,6 +51,10 @@ class StartScreen : BaseFragment(R.layout.fragment_intro) {
             navigation?.add(InitScreen.newInstance(InitArgs.Type.AddWallet, withNew = false))
         }
 
+		view.findViewById<Button>(R.id.settings).setMoonOnClickListener {
+			navigation?.add(StartSettingsScreen())
+		}
+
         val termsView = view.findViewById<AppCompatTextView>(R.id.terms)
         termsView.text = getSpannable(Localization.start_agree)
         termsView.setMoonOnClickListener {
