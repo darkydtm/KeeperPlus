@@ -5,7 +5,26 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.Modifier
+import com.tonapps.tonkeeper.koin.serverConfig
+import com.tonapps.trading.screens.details.FavoriteActionIcon
+import com.tonapps.uikit.icon.UIKitIcon
+import ui.components.moon.MoonActionIcon
+import ui.components.popup.ActionMenu
+import ui.components.popup.ComposeActionItem
+import ui.painterResource
+import ui.theme.UIKit
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -74,6 +93,44 @@ class StakeViewerScreen(wallet: WalletEntity): BaseListWalletScreen<ScreenContex
             else -> args.name
         }
         setTitle(title)
+		val headerActions = ComposeView(requireContext()).apply {
+			setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+			setContent {
+				MoonTheme(colorScheme = environment.theme) {
+					val token by viewModel.tokenActions.collectAsState()
+					var expanded by remember { mutableStateOf(false) }
+					val items = buildList {
+						if (args.address.isNotEmpty() || token != null) {
+							add(ComposeActionItem(id = "details", text = stringResource(Localization.view_details), iconPainter = painterResource(UIKitIcon.ic_globe_16)))
+						}
+						if (token != null) {
+							add(ComposeActionItem(id = "visibility", text = stringResource(if (token!!.hidden) Localization.show_in_portfolio else Localization.hide_from_portfolio), iconPainter = painterResource(if (token!!.hidden) UIKitIcon.ic_eye_outline_28 else UIKitIcon.ic_eye_disable_16)))
+						}
+					}
+					Row {
+						if (items.isNotEmpty()) {
+							Box {
+								MoonActionIcon(painter = painterResource(UIKitIcon.ic_ellipsis_16), onClick = { expanded = true }, tintColor = UIKit.colorScheme.buttonSecondary.primaryForeground, backgroundColor = UIKit.colorScheme.buttonSecondary.primaryBackground)
+								ActionMenu(expanded = expanded, onDismissRequest = { expanded = false }, items = items, onItemClick = { item, _ ->
+									expanded = false
+									if (item.id == "visibility") viewModel.toggleTokenVisibility() else {
+										val address = token?.address ?: args.address
+										val url = requireContext().serverConfig?.accountExplorer?.format(address)
+										if (url != null) navigation?.openURL(url)
+									}
+								})
+							}
+						}
+						if (token != null) {
+							Spacer(Modifier.width(8.dp))
+							FavoriteActionIcon(isFavorite = token!!.favorite, onClick = viewModel::toggleFavorite)
+						}
+					}
+				}
+			}
+		}
+		headerView.actionView.visibility = View.GONE
+		headerView.setRightContent(headerActions)
         setAdapter(adapter)
         collectFlow(viewModel.poolNameFlow, ::setTitle)
 

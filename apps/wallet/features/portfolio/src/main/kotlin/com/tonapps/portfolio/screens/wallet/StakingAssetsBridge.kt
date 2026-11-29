@@ -193,6 +193,7 @@ internal object StakingAssetsBridge {
         ) {
             accountRepo.findAccount(walletId, assetId, currencyCode, forceRefresh = it)
         } ?: return null
+        if (liquidAccount.isHidden) return null
 
         val jettonPrice = liquidAccount.rate?.value?.value?.takeIf { it > BigDecimal.ZERO }
             ?: return null

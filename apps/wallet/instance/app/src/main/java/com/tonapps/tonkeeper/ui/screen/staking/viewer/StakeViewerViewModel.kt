@@ -15,6 +15,7 @@ import com.tonapps.icu.Coins
 import com.tonapps.icu.CurrencyFormatter
 import com.tonapps.legacy.enteties.StakedEntity
 import com.tonapps.tonkeeper.ui.base.BaseWalletVM
+import com.tonapps.trading.data.TradingRepository
 import com.tonapps.tonkeeper.ui.screen.staking.rewards.StakingRewardFormat
 import com.tonapps.tonkeeper.ui.screen.staking.viewer.list.Item
 import com.tonapps.uikit.list.ListCell
@@ -78,7 +79,58 @@ class StakeViewerViewModel(
     private val mcAccountRepository: McAccountRepository,
     private val api: API,
     private val transactionManager: TransactionManager,
+    private val tradingRepository: TradingRepository,
 ) : BaseWalletVM(app) {
+
+	data class TokenActions(val assetId: String, val address: String, val favorite: Boolean, val hidden: Boolean)
+
+	private val _tokenActions = MutableStateFlow<TokenActions?>(null)
+	val tokenActions = _tokenActions.asStateFlow()
+
+	private suspend fun loadTokenActions() {
+		val address = if (ethenaMethodType != null) TokenEntity.TS_USDE.address else _poolFlow.value?.first?.pool?.liquidJettonMaster
+		if (address == null) return
+		val assetId = jettonAssetId(address, wallet.testnet)
+		val hidden = if (wallet.type == WalletType.Multichain) {
+			mcAccountRepository.findAccount(wallet.id, assetId, currency.code)?.isHidden ?: return
+		} else {
+			settingsRepository.getTokenPrefs(wallet.id, address).isHidden
+		}
+		_tokenActions.value = TokenActions(assetId, address, tradingRepository.isFavoriteAsset(assetId), hidden)
+	}
+
+	fun toggleFavorite() {
+		val actions = _tokenActions.value ?: return
+		viewModelScope.launch {
+			try {
+				if (actions.favorite) tradingRepository.removeFavoriteAsset(actions.assetId) else tradingRepository.addFavoriteAsset(actions.assetId)
+				_tokenActions.update { it?.copy(favorite = !actions.favorite) }
+			} catch (error: Exception) {
+				if (error is kotlinx.coroutines.CancellationException) throw error
+				com.tonapps.log.L.e(error)
+			}
+		}
+	}
+
+	fun toggleTokenVisibility() {
+		val actions = _tokenActions.value ?: return
+		viewModelScope.launch {
+			try {
+				if (wallet.type == WalletType.Multichain) {
+					mcAccountRepository.setAssetVisibility(wallet.id, actions.assetId, visible = actions.hidden)
+					val account = mcAccountRepository.fetchAccount(wallet.id, actions.assetId, currency.code)
+					check(account?.isHidden == !actions.hidden)
+				} else {
+					settingsRepository.setTokenHidden(wallet.id, actions.address, !actions.hidden)
+					check(settingsRepository.getTokenPrefs(wallet.id, actions.address).isHidden == !actions.hidden)
+				}
+				_tokenActions.update { it?.copy(hidden = !actions.hidden) }
+			} catch (error: Exception) {
+				if (error is kotlinx.coroutines.CancellationException) throw error
+				com.tonapps.log.L.e(error)
+			}
+		}
+	}
 
     val usdeDisabled: Boolean
         get() = api.getConfig(wallet.network).flags.disableUsde
@@ -381,6 +433,7 @@ class StakeViewerViewModel(
         } else {
             getLegacyData(refresh)
         }
+		loadTokenActions()
         val pool = _poolFlow.value?.first?.pool ?: return
         if (hasRewardsHistory(pool)) {
             refreshRewardsPreview(pool)

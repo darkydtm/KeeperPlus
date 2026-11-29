@@ -213,7 +213,7 @@ class BrowserMainViewModel(
         }
 
         if (isMultichain) {
-            if (items.lastOrNull() != ExploreItem.Space) {
+            if (items.isNotEmpty() && items.lastOrNull() != ExploreItem.Space) {
                 items.add(ExploreItem.Space)
             }
             items.add(ExploreItem.ChainFilter)

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -557,9 +558,9 @@ internal fun AssetDetailsBottomBar(
 ) {
 	MoonBottomBar(modifier = modifier) {
 		val contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.swap), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = tradeAvailable, contentPadding = contentPadding, singleLine = true, onClick = onSwapClick)
-		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.send), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = hasBalance, contentPadding = contentPadding, singleLine = true, onClick = onSendClick)
-		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.receive), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, contentPadding = contentPadding, singleLine = true, onClick = onReceiveClick)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.swap), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = tradeAvailable, icon = { Icon(painterResource(UIKitIcon.ic_swap_horizontal_outline_28), contentDescription = null, modifier = Modifier.size(16.dp)) }, contentPadding = contentPadding, singleLine = true, onClick = onSwapClick)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.send), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, enabled = hasBalance, icon = { Icon(painterResource(UIKitIcon.ic_arrow_up_outline_28), contentDescription = null, modifier = Modifier.size(16.dp)) }, contentPadding = contentPadding, singleLine = true, onClick = onSendClick)
+		MoonAccentButton(modifier = Modifier.weight(1f), text = stringResource(Localization.receive), size = ButtonSizeLarge, buttonColors = ButtonColorsPrimary, icon = { Icon(painterResource(UIKitIcon.ic_arrow_down_outline_28), contentDescription = null, modifier = Modifier.size(16.dp)) }, contentPadding = contentPadding, singleLine = true, onClick = onReceiveClick)
 	}
 }
 
