@@ -88,15 +88,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
         with:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
-      - name: Configure package access without secrets
-        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-        env:
-          PACKAGE_TOKEN: ${{ github.token }}
-        run: |
-          umask 077
-          printf 'GITHUB_USER=%s\nGITHUB_TOKEN=%s\n' "$GITHUB_ACTOR" "$PACKAGE_TOKEN" > local.properties
-      - name: Configure trusted push
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Configure signing and package access
         env:
           PACKAGE_TOKEN: ${{ github.token }}
           ANDROID_DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
@@ -109,14 +101,13 @@ jobs:
           umask 077
           for name in PACKAGE_TOKEN ANDROID_DEBUG_KEYSTORE ANDROID_DEBUG_STORE_PASSWORD ANDROID_DEBUG_KEY_ALIAS ANDROID_DEBUG_KEY_PASSWORD DEBUG_CERT_SHA256; do
             if [ -z "${!name}" ]; then
-              echo "::error::Required trusted-push credential $name is missing"
+              echo "::error::Required credential $name is missing"
               exit 1
             fi
           done
           printf 'GITHUB_USER=%s\nGITHUB_TOKEN=%s\n' "$GITHUB_ACTOR" "$PACKAGE_TOKEN" > local.properties
           printf '%s' "$ANDROID_DEBUG_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/debug-signing-key"
-      - name: Assemble trusted debug APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Assemble debug APK
         env:
           ANDROID_DEBUG_KEYSTORE: ${{ runner.temp }}/debug-signing-key
           ANDROID_DEBUG_STORE_PASSWORD: ${{ secrets.DEBUG_STORE_PASSWORD }}
@@ -127,17 +118,7 @@ jobs:
             echo '::error::Gradle failed; GitHub Packages dependencies require access to both configured repositories.'
             exit 1
           }
-      - name: Assemble untrusted debug APK
-        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-        env:
-          ANDROID_USER_HOME: ${{ runner.temp }}/android-untrusted
-        run: |
-          ./gradlew -q --no-configuration-cache :apps:wallet:instance:main:assembleSiteDebug || {
-            echo '::error::Gradle failed; GitHub Packages dependencies require access to both configured repositories.'
-            exit 1
-          }
       - name: Check debug APK identity and signing certificate
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           DEBUG_CERT_SHA256: ${{ secrets.DEBUG_CERT_SHA256 }}
         run: |
@@ -166,18 +147,10 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$certificates" | python3 -B tools/ci/verify_apk_certificate.py DEBUG_CERT_SHA256
-      - name: Upload trusted debug APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: site-debug-apk
-          path: apps/wallet/instance/main/build/outputs/apk/site/debug/*.apk
-          if-no-files-found: error
-      - name: Upload untrusted debug APK
-        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: site-debug-apk-untrusted
           path: apps/wallet/instance/main/build/outputs/apk/site/debug/*.apk
           if-no-files-found: error
       - name: Remove credentials
