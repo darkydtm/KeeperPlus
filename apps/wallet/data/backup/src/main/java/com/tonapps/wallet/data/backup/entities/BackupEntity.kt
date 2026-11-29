@@ -15,3 +15,6 @@ data class BackupEntity(
         LOCAL
     }
 }
+
+fun List<BackupEntity>.latestForWallet(walletId: String): BackupEntity? =
+	asSequence().filter { it.walletId == walletId }.maxWithOrNull(compareBy<BackupEntity> { it.date }.thenBy { it.id })

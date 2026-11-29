@@ -134,6 +134,24 @@ class SettingsRepository(
 			_fiatEnabledFlow.value = value
 		}
 
+	private val _nftEnabledFlow = MutableStateFlow(prefs.getBoolean("wallet_home_nft_enabled", true))
+	val nftEnabledFlow = _nftEnabledFlow.asStateFlow()
+	var nftEnabled: Boolean
+		get() = _nftEnabledFlow.value
+		set(value) {
+			prefs.putBoolean("wallet_home_nft_enabled", value)
+			_nftEnabledFlow.value = value
+		}
+
+	private val _futuresEnabledFlow = MutableStateFlow(prefs.getBoolean("wallet_home_futures_enabled", true))
+	val futuresEnabledFlow = _futuresEnabledFlow.asStateFlow()
+	var futuresEnabled: Boolean
+		get() = _futuresEnabledFlow.value
+		set(value) {
+			prefs.putBoolean("wallet_home_futures_enabled", value)
+			_futuresEnabledFlow.value = value
+		}
+
 	private val legacyPromotionsEnabled = prefs.getBoolean("promotions_enabled", true)
 	private val _adsEnabledFlow = MutableStateFlow(prefs.getBoolean("ads_enabled", legacyPromotionsEnabled))
 	val adsEnabledFlow = _adsEnabledFlow.asStateFlow()

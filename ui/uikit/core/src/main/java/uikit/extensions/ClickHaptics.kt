@@ -15,6 +15,21 @@ object ClickHaptics {
     private const val PREFS = "click_haptics"
     private const val ENABLED = "enabled"
     private const val STRENGTH = "strength"
+	private const val DURATION = "duration"
+	const val DEFAULT_DURATION_MS = 20
+
+	fun durationForLevel(level: Int): Int = (level.coerceIn(0, 2) + 1) * 10
+
+	fun durationLevel(duration: Int): Int = ((duration.coerceIn(10, 30) + 5) / 10 - 1).coerceIn(0, 2)
+
+	fun getDuration(context: Context): Int = durationForLevel(durationLevel(
+		context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(DURATION, DEFAULT_DURATION_MS),
+	))
+
+	fun setDuration(context: Context, duration: Int) {
+		context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+			.putInt(DURATION, durationForLevel(durationLevel(duration))).apply()
+	}
 
     fun getEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
@@ -39,8 +54,6 @@ object ClickHaptics {
 		else -> 130
 	}
 
-	internal const val CLICK_HAPTIC_DURATION_MS = 20L
-
     fun perform(view: View) {
         val context = view.context
         if (!clickHapticAllowed(
@@ -51,11 +64,13 @@ object ClickHaptics {
         ) return
 
         val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator != null &&
-            vibrator.hasVibrator() && vibrator.hasAmplitudeControl()
-        ) {
-			val strength = getStrength(context)
-			val effect = VibrationEffect.createOneShot(CLICK_HAPTIC_DURATION_MS, clickHapticAmplitude(strength))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator != null && vibrator.hasVibrator()) {
+			val amplitude = if (vibrator.hasAmplitudeControl()) {
+				clickHapticAmplitude(getStrength(context))
+			} else {
+				VibrationEffect.DEFAULT_AMPLITUDE
+			}
+			val effect = VibrationEffect.createOneShot(getDuration(context).toLong(), amplitude)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 vibrator.vibrate(effect, VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_TOUCH).build())
             } else {

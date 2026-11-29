@@ -407,9 +407,7 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
             ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: root.statusBarHeight
         tabActions.isVisible = show
         val density = resources.displayMetrics.density
-        val isBrowser = fragment is BrowserBaseScreen
-        val buttonSize = ((if (isBrowser) 32 else 28) * density).toInt()
-        val iconPadding = ((if (isBrowser) 4 else 0) * density).toInt()
+		val buttonSize = (28 * density).toInt()
         val history = root.findViewById<View>(R.id.tab_history)
         val settings = root.findViewById<View>(R.id.tab_settings)
         listOf(history, settings).forEach { button ->
@@ -417,21 +415,17 @@ class MainScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_main, S
                 width = buttonSize
                 height = buttonSize
             }
-            button.setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
-            if (isBrowser) {
-                button.setBackgroundResource(uikit.R.drawable.bg_button_secondary)
-            } else {
-                button.background = null
-            }
+			button.setPadding(0, 0, 0, 0)
+			button.background = null
         }
         history.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            marginEnd = ((if (isBrowser) 56 else 64) * density).toInt()
+            marginEnd = (64 * density).toInt()
         }
         root.findViewById<View>(R.id.tab_settings_dot).updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            marginEnd = ((if (isBrowser) 20 else 10) * density).toInt()
+            marginEnd = (10 * density).toInt()
         }
         tabActions.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            topMargin = inset + if (fragment is ShelvesFragment) (8 * resources.displayMetrics.density).toInt() else 0
+            topMargin = inset + (8 * density).toInt()
         }
         root.findViewById<View>(R.id.child_fragment).updateLayoutParams<ViewGroup.MarginLayoutParams> {
             topMargin = if (show) inset else 0

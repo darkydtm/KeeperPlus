@@ -29,6 +29,18 @@ class ClickHapticsTest {
 		assertEquals(130, ClickHaptics.clickHapticAmplitude(2))
 		assertEquals(255, ClickHaptics.clickHapticAmplitude(3))
 		assertEquals(255, ClickHaptics.clickHapticAmplitude(99))
-		assertEquals(20L, ClickHaptics.CLICK_HAPTIC_DURATION_MS)
+	}
+
+	@Test
+	fun durationUsesDiscreteClampedValues() {
+		assertEquals(20, ClickHaptics.DEFAULT_DURATION_MS)
+		assertEquals(10, ClickHaptics.durationForLevel(-1))
+		assertEquals(20, ClickHaptics.durationForLevel(1))
+		assertEquals(30, ClickHaptics.durationForLevel(3))
+		assertEquals(0, ClickHaptics.durationLevel(10))
+		assertEquals(1, ClickHaptics.durationLevel(20))
+		assertEquals(2, ClickHaptics.durationLevel(30))
+		assertEquals(0, ClickHaptics.durationLevel(-1))
+		assertEquals(2, ClickHaptics.durationLevel(99))
 	}
 }

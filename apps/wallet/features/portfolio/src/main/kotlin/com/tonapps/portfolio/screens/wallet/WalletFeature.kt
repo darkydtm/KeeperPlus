@@ -401,8 +401,9 @@ class WalletFeature(
     val collectibles: StateFlow<WalletCollectiblesState?> = combine(
         loadedCollectibles,
         hiddenBalances,
-    ) { collectibles, hiddenBalance ->
-        collectibles?.copy(hiddenBalance = hiddenBalance)
+		settingsRepository.nftEnabledFlow,
+    ) { collectibles, hiddenBalance, enabled ->
+		if (enabled) collectibles?.copy(hiddenBalance = hiddenBalance) else null
     }.cacheState(initialValue = null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -512,13 +513,13 @@ class WalletFeature(
 
     // As on iOS: open perps positions sit above the assets and the shelf below them;
     // Earn positions come before the shelf, the Earn carousel after it.
-    val sections: StateFlow<List<WalletSection>> = combine(perps, earn) { perps, earn ->
-        when (perps) {
-            is WalletSection.Perps.Positions -> listOfNotNull(perps, WalletSection.Assets, earn)
+    val sections: StateFlow<List<WalletSection>> = combine(perps, earn, settingsRepository.futuresEnabledFlow) { perps, earn, enabled ->
+		when (val visiblePerps = perps.takeIf { enabled }) {
+            is WalletSection.Perps.Positions -> listOfNotNull(visiblePerps, WalletSection.Assets, earn)
             is WalletSection.Perps.Shelf -> when (earn) {
-                is WalletSection.Earn.Vaults, null -> listOfNotNull(WalletSection.Assets, perps, earn)
+                is WalletSection.Earn.Vaults, null -> listOfNotNull(WalletSection.Assets, visiblePerps, earn)
                 is WalletSection.Earn.Positions, is WalletSection.Earn.Unavailable ->
-                    listOf(WalletSection.Assets, earn, perps)
+                    listOf(WalletSection.Assets, earn, visiblePerps)
             }
             null -> listOfNotNull(WalletSection.Assets, earn)
         }

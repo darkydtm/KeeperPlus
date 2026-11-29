@@ -149,8 +149,12 @@ class WalletViewModel(
     init {
         viewModelScope.launch {
             val cached = screenCacheSource.getWalletScreen(wallet)
-			_uiItemsFlow.value = cached?.map { item ->
-				if (item is Item.Balance && !settingsRepository.isBatteryFeeEnabled) item.copy(showBattery = false) else item
+			_uiItemsFlow.value = cached?.mapNotNull { item ->
+				when {
+					item is Item.Collectibles && !settingsRepository.nftEnabled -> null
+					item is Item.Balance && !settingsRepository.isBatteryFeeEnabled -> item.copy(showBattery = false)
+					else -> item
+				}
 			} ?: listOf(Item.Skeleton(true))
         }
 
@@ -293,9 +297,11 @@ class WalletViewModel(
         }.launchIn(viewModelScope)
 
         combine(
-            combine(stateMainFlow, settingsRepository.promotionsEnabledFlow, settingsRepository.batteryFeeEnabledFlow) { state, enabled, batteryEnabled ->
+            combine(stateMainFlow, settingsRepository.promotionsEnabledFlow, settingsRepository.batteryFeeEnabledFlow, settingsRepository.nftEnabledFlow) { state, enabled, batteryEnabled, nftEnabled ->
 				state.copy(
 					banners = if (enabled) state.banners else emptyList(),
+					collectibles = if (nftEnabled) state.collectibles else emptyList(),
+					allCollectiblesHidden = nftEnabled && state.allCollectiblesHidden,
 					battery = state.battery.copy(disabled = state.battery.disabled || !batteryEnabled),
 				)
             },

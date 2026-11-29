@@ -2,6 +2,7 @@ package com.tonapps.wallet.data.backup
 
 import android.content.Context
 import com.tonapps.wallet.data.backup.entities.BackupEntity
+import com.tonapps.wallet.data.backup.entities.latestForWallet
 import com.tonapps.wallet.data.backup.source.LocalDataSource
 import com.tonapps.wallet.data.rn.RNLegacy
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +56,7 @@ class BackupRepository(
         scope.launch(Dispatchers.IO) {
             val wallets = rnLegacy.getWallets().wallets
             for (wallet in wallets) {
-                val entity = entities?.find { it.walletId == wallet.identifier } ?: continue
+                val entity = entities?.latestForWallet(wallet.identifier) ?: continue
                 val lastBackupAt = entity.date
                 val key = "${wallet.identifier}/setup"
                 val json = JSONObject()

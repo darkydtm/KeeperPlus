@@ -85,7 +85,7 @@ private fun CollectiblesHeader(
     modifier: Modifier = Modifier,
 ) {
     MoonBundleTitleCell(
-        title = stringResource(RStr.collectibles),
+        title = stringResource(RStr.nft),
         modifier = modifier,
         onClick = onClick,
     )

@@ -2,8 +2,8 @@
 <resources>
     <string name="default_push_channel_id" translatable="false">default</string>
 
-	<string name="settings_promotions">Content</string>
-    <string name="settings_click_haptics">Click vibration</string>
+	<string name="settings_promotions">Display</string>
+    <string name="settings_click_haptics">Touch haptic feedback</string>
     <string name="settings_click_haptics_strength">Click vibration strength</string>
     <string name="settings_enabled">On</string>
     <string name="settings_disabled">Off</string>
@@ -16,4 +16,10 @@
 	<string name="settings_fiat">Fiat</string>
 	<string name="settings_haptics_level">Level %1$d of 3</string>
 	<string name="settings_haptics_strength_unavailable">Vibration strength control is not supported on this device.</string>
+	<string name="settings_haptics_duration">Vibration duration</string>
+	<string name="settings_haptics_duration_value">%1$d ms</string>
+	<string name="settings_haptics_duration_unavailable">Vibration duration control is not supported on this device.</string>
+	<string name="settings_nft">NFT on wallet home</string>
+	<string name="settings_futures">Futures on wallet home</string>
+	<string name="settings_haptics_system_disabled">Enable touch feedback in Android settings to preview vibration.</string>
 </resources>

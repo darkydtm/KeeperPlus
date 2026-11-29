@@ -10,6 +10,7 @@ import com.tonapps.uikit.list.ListCell
 import com.tonapps.wallet.data.account.AccountRepository
 import com.tonapps.blockchain.model.legacy.WalletEntity
 import com.tonapps.wallet.data.backup.BackupRepository
+import com.tonapps.wallet.data.backup.entities.latestForWallet
 import com.tonapps.wallet.data.multichain.account.McAccountRepository
 import com.tonapps.wallet.data.passcode.PasscodeManager
 import com.tonapps.wallet.data.passcode.PasscodeReason
@@ -54,18 +55,14 @@ class BackupViewModel(
         walletFlow.filterNotNull(),
         backupRepository.stream,
     ) { kind, backups ->
-        val filtered = backups.filter { it.walletId == kind.id }
-        val backupsCount = filtered.size
+		val backup = backups.latestForWallet(kind.id)
 
         val items = mutableListOf<Item>()
         items.add(Item.Header)
         items.add(Item.Space)
 
-        for ((index, backup) in filtered.withIndex()) {
-            val position = ListCell.getPosition(backupsCount, index)
-            items.add(Item.Backup(position, backup, settingsRepository.getLocale()))
-        }
-        if (backupsCount > 0) {
+		if (backup != null) {
+			items.add(Item.Backup(ListCell.getPosition(1, 0), backup, settingsRepository.getLocale()))
             items.add(Item.Space)
             items.add(Item.RecoveryPhrase)
         } else {
