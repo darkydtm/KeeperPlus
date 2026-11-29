@@ -14,7 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.dp as composeDp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import com.tonapps.tonkeeper.koin.serverConfig
@@ -122,7 +122,7 @@ class StakeViewerScreen(wallet: WalletEntity): BaseListWalletScreen<ScreenContex
 							}
 						}
 						if (token != null) {
-							Spacer(Modifier.width(8.dp))
+							Spacer(Modifier.width(8.composeDp))
 							FavoriteActionIcon(isFavorite = token!!.favorite, onClick = viewModel::toggleFavorite)
 						}
 					}
