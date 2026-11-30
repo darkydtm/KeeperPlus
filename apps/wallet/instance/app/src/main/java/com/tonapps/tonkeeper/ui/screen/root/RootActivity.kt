@@ -185,6 +185,8 @@ import com.tonapps.tonkeeper.ui.screen.events.compose.history.TxEventsScreen
 import com.tonapps.wallet.localization.Localization
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.filterNotNull
@@ -253,6 +255,10 @@ class RootActivity : BaseWalletActivity(),
     private val perpsDepositArrivals by inject<PerpsDepositArrivals>()
     private val moonPayFrames by inject<MoonPayFrames>()
     private val lockScreenShown = MutableStateFlow(false)
+	private var lockState: LockScreen.State = LockScreen.State.None
+	private var lockSession = 0L
+	private var biometricAvailabilityVersion = 0L
+	private var biometricJob: Job? = null
     private lateinit var uiHandler: Handler
     private var isIntentConsumed = false
 
@@ -351,6 +357,7 @@ class RootActivity : BaseWalletActivity(),
         lockPasscodeView.doOnCheck = {
             passcodeManager.lockscreenCheck(this, it)
         }
+		lockPasscodeView.doOnBiometricClick = { requestLockBiometric() }
 
         migrationLoaderContainer = findViewById(R.id.migration_loader_container)
         migrationLoaderContainer.swallowClicks()
@@ -973,6 +980,9 @@ class RootActivity : BaseWalletActivity(),
 
     override fun onResume() {
         super.onResume()
+		if (::lockPasscodeView.isInitialized) {
+			refreshLockBiometricAvailability()
+		}
 		viewModel.refreshPushLocale()
         viewModel.connectTonConnectBridge()
         if (pushSettingsOpened) {
@@ -1003,6 +1013,11 @@ class RootActivity : BaseWalletActivity(),
     }
 
     private suspend fun pinState(state: LockScreen.State) {
+		if (isLockWaiting(lockState) && !isLockWaiting(state)) {
+			lockSession++
+		}
+		lockState = state
+		refreshLockBiometricAvailability()
         // The lock is an overlay, so stop the covered fragments from reopening their keyboard over the numpad.
         lockKeyboard(state != LockScreen.State.None)
         lockPasscodeView.setLoading(state == LockScreen.State.Migrating)
@@ -1037,15 +1052,50 @@ class RootActivity : BaseWalletActivity(),
             lockView.visibility = View.VISIBLE
             val reason = passcodeManager.lockscreenReason()
             lockPasscodeView.setReason(reason)
-            if (passcodeManager.isBiometricRequest(this)) {
-                if (passcodeManager.confirmationByBiometric(this, reason)) {
-                    passcodeManager.lockscreenBiometric()
-                } else {
-                    toast(Localization.authorization_required)
-                }
-            }
+			requestLockBiometric()
         }
     }
+
+	private fun refreshLockBiometricAvailability() {
+		val version = ++biometricAvailabilityVersion
+		if (!isLockWaiting(lockState)) {
+			lockPasscodeView.setBiometricVisible(false)
+			return
+		}
+		lifecycleScope.launch {
+			val available = passcodeManager.isBiometricRequest(this@RootActivity)
+			if (version == biometricAvailabilityVersion && isLockWaiting(lockState)) {
+				lockPasscodeView.setBiometricVisible(available)
+			}
+		}
+	}
+
+	private fun requestLockBiometric() {
+		if (!isLockWaiting(lockState) || biometricJob?.isActive == true) {
+			return
+		}
+		val session = lockSession
+		biometricJob = lifecycleScope.launch {
+			if (!passcodeManager.isBiometricRequest(this@RootActivity) ||
+				session != lockSession || !isLockWaiting(lockState)
+			) {
+				return@launch
+			}
+			val reason = passcodeManager.lockscreenReason()
+			if (session != lockSession || !isLockWaiting(lockState)) {
+				return@launch
+			}
+			val confirmed = passcodeManager.confirmationByBiometric(this@RootActivity, reason)
+			currentCoroutineContext().ensureActive()
+			if (session == lockSession && isLockWaiting(lockState) && lifecycle.currentState != Lifecycle.State.DESTROYED) {
+				if (confirmed) {
+					passcodeManager.lockscreenBiometric()
+				} else {
+					toast(Localization.authorization_required)
+				}
+			}
+		}
+	}
 
     private fun lockKeyboard(locked: Boolean) {
         val focusability = if (locked) {

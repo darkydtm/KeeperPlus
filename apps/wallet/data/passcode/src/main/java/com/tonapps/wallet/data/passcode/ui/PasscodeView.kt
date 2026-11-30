@@ -22,6 +22,11 @@ class PasscodeView @JvmOverloads constructor(
 ) : ColumnLayout(context, attrs, defStyle) {
 
     var doOnCheck: (code: String) -> Unit = {}
+	var doOnBiometricClick: (() -> Unit)? = null
+
+	fun setBiometricVisible(visible: Boolean) {
+		numPadView.actionVisible = visible
+	}
 
     private val pinTitleView: AppCompatTextView
     private val pinReasonView: AppCompatTextView
@@ -42,6 +47,8 @@ class PasscodeView @JvmOverloads constructor(
         pinLoaderView = findViewById(R.id.pin_loader)
 
         numPadView = findViewById(R.id.num_pad)
+		numPadView.setActionDescription(context.getString(Localization.use_biometric))
+		numPadView.doOnActionClick = { doOnBiometricClick?.invoke() }
         numPadView.doOnBackspaceClick = {
             pinInputView.removeLastNumber(true)
             updateValues()

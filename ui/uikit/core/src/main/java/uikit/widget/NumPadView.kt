@@ -27,6 +27,18 @@ class NumPadView @JvmOverloads constructor(
     }
 
     private val backspaceView = inflate(context, R.layout.view_numpad_delete, null)
+	private val actionView = inflate(context, R.layout.view_numpad_action, null)
+
+	var doOnActionClick: (() -> Unit)? = null
+	var actionVisible: Boolean = false
+		set(value) {
+			field = value
+			actionView.visibility = if (value) View.VISIBLE else View.INVISIBLE
+		}
+
+	fun setActionDescription(description: CharSequence) {
+		actionView.contentDescription = description
+	}
 
     var doOnNumberClick: ((number: Int) -> Unit)? = null
     var doOnBackspaceClick: (() -> Unit)? = null
@@ -53,7 +65,7 @@ class NumPadView @JvmOverloads constructor(
 
     private fun createButton(index: Int): View {
         return if (index == 9) {
-            View(context)
+			actionView
         } else if (index == 10) {
             createNumberButton(0)
         } else if (index < 9) {
@@ -78,9 +90,12 @@ class NumPadView @JvmOverloads constructor(
     }
 
     override fun onClick(v: View) {
-        val number = v.tag as? Int ?: return
-
-        doOnNumberClick?.invoke(number)
+		if (v === actionView) {
+			doOnActionClick?.invoke()
+		} else {
+			val number = v.tag as? Int ?: return
+			doOnNumberClick?.invoke(number)
+		}
         v.playSoundEffect(SoundEffectConstants.CLICK)
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
