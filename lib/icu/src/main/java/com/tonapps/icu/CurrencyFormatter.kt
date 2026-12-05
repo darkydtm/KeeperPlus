@@ -106,7 +106,7 @@ object CurrencyFormatter {
 
 	fun formatTokenPrice(currency: String, value: BigDecimal, precision: Int?): CharSequence {
 		if (precision == null) return format(currency, value)
-		require(precision in 2..8)
+		require(precision in 1..8)
 		val rounded = value.setScale(precision, RoundingMode.HALF_EVEN)
 		if (value.signum() != 0 && rounded.signum() == 0) {
 			val minimum = BigDecimal.ONE.movePointLeft(precision)

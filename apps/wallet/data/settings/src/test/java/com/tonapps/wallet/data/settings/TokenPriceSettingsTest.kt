@@ -8,7 +8,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TokenPriceSettingsTest {
@@ -20,6 +21,7 @@ class TokenPriceSettingsTest {
 		every { prefs.edit() } returns editor
 		every { prefs.getString(any(), any()) } answers { values[firstArg()] as? String ?: secondArg() }
 		every { prefs.getInt(any(), any()) } answers { values[firstArg()] as? Int ?: secondArg() }
+		every { prefs.getBoolean(any(), any()) } answers { values[firstArg()] as? Boolean ?: secondArg() }
 		every { editor.putString(any(), any()) } answers {
 			val key = firstArg<String>()
 			val value = secondArg<String?>()
@@ -27,31 +29,38 @@ class TokenPriceSettingsTest {
 			editor
 		}
 		every { editor.putInt(any(), any()) } answers { values[firstArg()] = secondArg<Int>(); editor }
+		every { editor.putBoolean(any(), any()) } answers { values[firstArg()] = secondArg<Boolean>(); editor }
 		every { editor.remove(any()) } answers { values.remove(firstArg<String>()); editor }
 		val context = mockk<Context>(relaxed = true)
 		every { context.getSharedPreferences(any(), any()) } returns prefs
 		val scope = CoroutineScope(Job().apply { cancel() })
 		fun repository() = SettingsRepository(scope, context, mockk(relaxed = true), mockk(relaxed = true))
 
+		values["token_price_precision"] = -1
+		assertEquals(2, repository().tokenPricePrecision)
+		values["token_price_precision"] = 8
+		assertEquals(8, repository().tokenPricePrecision)
+		values["token_price_precision"] = 9
+		assertEquals(2, repository().tokenPricePrecision)
+		values.remove("token_price_precision")
 		val first = repository()
-		assertEquals("EUR", first.currency.code)
 		assertEquals("EUR", first.tokenPriceCurrency.code)
-		assertNull(first.tokenPriceCurrencyOverride)
-		assertNull(first.tokenPricePrecision)
+		assertTrue(first.useBalanceCurrencyForTokenPrice)
+		assertEquals(2, first.tokenPricePrecision)
+		first.useBalanceCurrencyForTokenPrice = false
 		first.tokenPriceCurrencyOverride = WalletCurrency.USD
-		first.tokenPricePrecision = 3
+		first.tokenPricePrecision = 1
 		val second = repository()
-		assertEquals("EUR", second.currency.code)
+		assertFalse(second.useBalanceCurrencyForTokenPrice)
 		assertEquals("USD", second.tokenPriceCurrency.code)
-		assertEquals(3, second.tokenPricePrecision)
+		assertEquals(1, second.tokenPricePrecision)
+		second.useBalanceCurrencyForTokenPrice = true
 		second.currency = WalletCurrency.fiat("GBP")
-		assertEquals("USD", second.tokenPriceCurrency.code)
-		second.tokenPriceCurrencyOverride = null
-		second.tokenPricePrecision = null
 		assertEquals("GBP", second.tokenPriceCurrency.code)
 		val third = repository()
-		assertNull(third.tokenPriceCurrencyOverride)
-		assertNull(third.tokenPricePrecision)
+		assertTrue(third.useBalanceCurrencyForTokenPrice)
 		assertEquals("GBP", third.tokenPriceCurrency.code)
+		third.useBalanceCurrencyForTokenPrice = false
+		assertEquals("USD", third.tokenPriceCurrency.code)
 	}
 }

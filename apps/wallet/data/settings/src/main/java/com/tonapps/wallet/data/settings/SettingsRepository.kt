@@ -317,19 +317,28 @@ class SettingsRepository(
 			_tokenPriceCurrencyOverrideFlow.value = value
 		}
 
+	private val _useBalanceCurrencyForTokenPriceFlow = MutableStateFlow(prefs.getBoolean("token_price_same_currency", true))
+	val useBalanceCurrencyForTokenPriceFlow = _useBalanceCurrencyForTokenPriceFlow.asStateFlow()
+	var useBalanceCurrencyForTokenPrice: Boolean
+		get() = _useBalanceCurrencyForTokenPriceFlow.value
+		set(value) {
+			prefs.putBoolean("token_price_same_currency", value)
+			_useBalanceCurrencyForTokenPriceFlow.value = value
+		}
+
 	val tokenPriceCurrency: WalletCurrency
-		get() = tokenPriceCurrencyOverride ?: currency
-	val tokenPriceCurrencyFlow: Flow<WalletCurrency> = combine(currencyFlow, tokenPriceCurrencyOverrideFlow) { balance, selected ->
-		selected ?: balance
+		get() = if (useBalanceCurrencyForTokenPrice) currency else tokenPriceCurrencyOverride ?: currency
+	val tokenPriceCurrencyFlow: Flow<WalletCurrency> = combine(currencyFlow, tokenPriceCurrencyOverrideFlow, useBalanceCurrencyForTokenPriceFlow) { balance, selected, linked ->
+		if (linked) balance else selected ?: balance
 	}.distinctUntilChanged()
 
-	private val _tokenPricePrecisionFlow = MutableStateFlow(prefs.getInt("token_price_precision", -1).takeIf { it in 2..8 })
+	private val _tokenPricePrecisionFlow = MutableStateFlow(prefs.getInt("token_price_precision", 2).takeIf { it in 1..8 } ?: 2)
 	val tokenPricePrecisionFlow = _tokenPricePrecisionFlow.asStateFlow()
-	var tokenPricePrecision: Int?
+	var tokenPricePrecision: Int
 		get() = _tokenPricePrecisionFlow.value
 		set(value) {
-			require(value == null || value in 2..8)
-			if (value == null) prefs.remove("token_price_precision") else prefs.putInt("token_price_precision", value)
+			require(value in 1..8)
+			prefs.putInt("token_price_precision", value)
 			_tokenPricePrecisionFlow.value = value
 		}
 
@@ -482,7 +491,8 @@ class SettingsRepository(
             if (rnLegacy.isRequestMigration()) {
                 prefs.clear()
 				_tokenPriceCurrencyOverrideFlow.value = null
-				_tokenPricePrecisionFlow.value = null
+				_tokenPricePrecisionFlow.value = 2
+				_useBalanceCurrencyForTokenPriceFlow.value = true
                 tokenPrefsFolder.clear()
                 walletPrefsFolder.clear()
 

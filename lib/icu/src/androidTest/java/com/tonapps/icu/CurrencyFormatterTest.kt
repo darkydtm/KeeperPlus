@@ -80,7 +80,7 @@ class CurrencyFormatterTest {
 		CurrencyFormatter.setLocale(Locale.US)
 		val value = BigDecimal("1.23456789")
 		assertEquals(CurrencyFormatter.format("USD", value).toString(), CurrencyFormatter.formatTokenPrice("USD", value, null).toString())
-		for (precision in 2..8) {
+		for (precision in 1..8) {
 			val expected = value.setScale(precision, java.math.RoundingMode.HALF_EVEN).toPlainString()
 			assertEquals("$ $expected", CurrencyFormatter.formatTokenPrice("USD", value, precision).toString())
 		}

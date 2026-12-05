@@ -1,15 +1,10 @@
 package com.tonapps.tonkeeper.ui.screen.settings.currency
 
 import android.os.Bundle
-import android.app.AlertDialog
-import android.widget.LinearLayout
-import android.widget.TextView
-import com.tonapps.icu.CurrencyFormatter
-import com.tonapps.uikit.list.ListCell
-import kotlinx.coroutines.flow.combine
-import uikit.widget.item.ItemIconView
-import java.math.BigDecimal
 import android.view.View
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
 import com.tonapps.tonkeeper.ui.base.BaseWalletScreen
 import com.tonapps.tonkeeper.ui.base.ScreenContext
 import com.tonapps.tonkeeper.ui.screen.settings.currency.list.Adapter
@@ -17,8 +12,10 @@ import com.tonapps.tonkeeper.ui.screen.settings.currency.list.Item
 import com.tonapps.tonkeeper.worker.WidgetUpdaterWorker
 import com.tonapps.tonkeeperx.R
 import com.tonapps.uikit.icon.UIKitIcon
+import com.tonapps.uikit.list.ListCell
 import com.tonapps.wallet.api.entity.CurrencyEntity
 import com.tonapps.wallet.localization.Localization
+import kotlinx.coroutines.flow.combine
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import uikit.base.BaseFragment
 import uikit.extensions.applyNavBottomPadding
@@ -28,46 +25,52 @@ import uikit.extensions.topScrolled
 import uikit.widget.HeaderView
 import uikit.widget.SearchInput
 import uikit.widget.SimpleRecyclerView
+import uikit.widget.item.ItemIconView
+import uikit.widget.item.ItemSwitchView
 
 class CurrencyScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_currency, ScreenContext.None), BaseFragment.SwipeBack {
 
 	override val fragmentName: String = "CurrencyScreen"
-
 	override val viewModel: CurrencyViewModel by viewModel()
 
 	private val adapter = Adapter(::selectCurrency)
 	private lateinit var listView: SimpleRecyclerView
 	private var initialScrollDone = false
-	private var picking = false
-	private lateinit var overview: LinearLayout
-	private lateinit var picker: View
-	private lateinit var header: HeaderView
-	private lateinit var search: SearchInput
+	private var precisionLabel: TextView? = null
+	private var precisionSlider: SeekBar? = null
 
 	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
 		super.onViewCreated(view, savedInstanceState)
-		header = view.findViewById(R.id.header)
-		header.title = getString(Localization.currency_and_precision)
+		val pickerMode = arguments?.containsKey(PICKER_PRICE) == true
+		val price = arguments?.getBoolean(PICKER_PRICE) == true
+		val header = view.findViewById<HeaderView>(R.id.header)
+		header.title = getString(if (!pickerMode) Localization.currency_and_precision else if (price) Localization.token_price_currency else Localization.balance_currency)
 		header.setIcon(UIKitIcon.ic_chevron_left_16)
-		header.doOnCloseClick = { if (picking) showOverview() else finish() }
-		overview = view.findViewById(R.id.overview)
-		picker = view.findViewById(R.id.picker)
+		header.doOnCloseClick = { finish() }
+		val overview = view.findViewById<LinearLayout>(R.id.overview)
+		val picker = view.findViewById<View>(R.id.picker)
+		overview.visibility = if (pickerMode) View.GONE else View.VISIBLE
+		picker.visibility = if (pickerMode) View.VISIBLE else View.GONE
 
-		search = view.findViewById(R.id.search)
-		search.text = viewModel.searchQuery.value
-		search.doOnTextChanged = { viewModel.searchQuery.value = it?.toString()?.trim().orEmpty() }
-
-		listView = view.findViewById(R.id.list)
-		listView.adapter = adapter
-		listView.applyNavBottomPadding(listView.paddingBottom)
-		collectFlow(listView.topScrolled, header::setDivider)
-		val empty = view.findViewById<View>(R.id.empty)
-		collectFlow(combine(viewModel.currencyFlow, viewModel.priceCurrencyFlow, viewModel.overrideFlow, viewModel.precisionFlow) { balance, price, selected, precision ->
-			listOf(balance.code, price.code, selected?.code, precision?.toString())
-		}) { values -> renderOverview(values) }
-		collectFlow(viewModel.uiItemsFlow) { items ->
-			empty.visibility = if (items.isEmpty() && viewModel.searchQuery.value.isNotEmpty()) View.VISIBLE else View.GONE
-			setUiItems(items)
+		if (pickerMode) {
+			viewModel.pricePicker.value = price
+			val search = view.findViewById<SearchInput>(R.id.search)
+			search.text = viewModel.searchQuery.value
+			search.doOnTextChanged = { viewModel.searchQuery.value = it?.toString()?.trim().orEmpty() }
+			listView = view.findViewById(R.id.list)
+			listView.adapter = adapter
+			listView.applyNavBottomPadding(listView.paddingBottom)
+			collectFlow(listView.topScrolled, header::setDivider)
+			val empty = view.findViewById<View>(R.id.empty)
+			collectFlow(viewModel.uiItemsFlow) { items ->
+				empty.visibility = if (items.isEmpty() && viewModel.searchQuery.value.isNotEmpty()) View.VISIBLE else View.GONE
+				setUiItems(items)
+			}
+		} else {
+			collectFlow(combine(viewModel.currencyFlow, viewModel.priceCurrencyFlow, viewModel.sameCurrencyFlow) { balance, selected, linked ->
+				Triple(balance.code, selected.code, linked)
+			}) { (balance, selected, linked) -> renderOverview(overview, balance, selected, linked) }
+			collectFlow(viewModel.precisionFlow) { precision -> updatePrecision(precision) }
 		}
 	}
 
@@ -85,67 +88,64 @@ class CurrencyScreen: BaseWalletScreen<ScreenContext.None>(R.layout.fragment_cur
 
 	private fun selectCurrency(currency: CurrencyEntity) {
 		if (viewModel.selectCurrency(currency)) WidgetUpdaterWorker.update(requireContext())
-		showOverview()
+		finish()
 	}
 
-	override fun onBackPressed(): Boolean {
-		if (picking) {
-			showOverview()
-			return false
-		}
-		return super.onBackPressed()
-	}
-
-	private fun showOverview() {
-		picking = false
-		picker.visibility = View.GONE
-		overview.visibility = View.VISIBLE
-		header.title = getString(Localization.currency_and_precision)
-	}
-
-	private fun showPicker(price: Boolean) {
-		picking = true
-		initialScrollDone = false
-		viewModel.pricePicker.value = price
-		search.text = ""
-		viewModel.searchQuery.value = ""
-		overview.visibility = View.GONE
-		picker.visibility = View.VISIBLE
-		header.title = getString(if (price) Localization.token_price_currency else Localization.balance_currency)
-	}
-
-	private fun renderOverview(values: List<String?>) {
-		val balance = values[0] ?: return
-		val price = values[1] ?: return
-		val precision = values[3]?.toInt()
+	private fun renderOverview(overview: LinearLayout, balance: String, price: String, linked: Boolean) {
 		overview.removeAllViews()
-		fun row(title: Int, description: String, index: Int, click: () -> Unit) {
+		val count = if (linked) 2 else 3
+		fun row(title: Int, description: String, index: Int, pricePicker: Boolean) {
 			val item = ItemIconView(requireContext())
 			item.text = getString(title)
 			item.description = description
-			item.position = ListCell.getPosition(3, index)
-			item.setOnClickListener { click() }
+			item.position = ListCell.getPosition(count, index)
+			item.setOnClickListener { navigation?.add(newPicker(pricePicker)) }
 			overview.addView(item)
 		}
-		row(Localization.balance_currency, balance, 0) { showPicker(false) }
-		row(Localization.token_price_currency, values[2] ?: getString(Localization.currency_follow_balance), 1) { showPicker(true) }
-		row(Localization.token_price_precision, values[3] ?: getString(Localization.currency_precision_auto), 2) {
-			val choices = arrayOf(getString(Localization.currency_precision_auto)) + (2..8).map(Int::toString)
-			AlertDialog.Builder(requireContext()).setTitle(Localization.token_price_precision)
-				.setSingleChoiceItems(choices, precision?.minus(1) ?: 0) { dialog, which ->
-					viewModel.selectPrecision(if (which == 0) null else which + 1)
-					dialog.dismiss()
-				}.show()
+		row(Localization.balance_currency, balance, 0, false)
+		val sameCurrency = ItemSwitchView(requireContext())
+		sameCurrency.text = getString(Localization.currency_follow_balance)
+		sameCurrency.position = ListCell.getPosition(count, 1)
+		sameCurrency.setChecked(linked, false)
+		sameCurrency.doOnCheckedChanged = { checked, byUser ->
+			if (byUser) viewModel.setSameCurrency(checked)
 		}
-		val preview = TextView(requireContext())
-		val balanceExample = CurrencyFormatter.format(balance, BigDecimal("1234.56"))
-		val priceExample = CurrencyFormatter.formatTokenPrice(price, BigDecimal("2.34567891"), precision)
-		preview.text = getString(Localization.currency_preview, balanceExample, priceExample)
-		preview.setPadding(0, 24, 0, 0)
-		overview.addView(preview)
+		overview.addView(sameCurrency)
+		if (!linked) row(Localization.token_price_currency, price, 2, true)
+
+		val label = TextView(requireContext())
+		val slider = SeekBar(requireContext())
+		slider.max = 7
+		slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+			override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+				if (fromUser) viewModel.selectPrecision(progress + 1)
+			}
+			override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+			override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+		})
+		overview.addView(label)
+		overview.addView(slider)
+		precisionLabel = label
+		precisionSlider = slider
+		updatePrecision(viewModel.precisionFlow.value)
+	}
+
+	private fun updatePrecision(precision: Int) {
+		precisionLabel?.text = "${getString(Localization.token_price_precision)}: $precision"
+		precisionSlider?.progress = precision - 1
+	}
+
+	override fun onDestroyView() {
+		precisionLabel = null
+		precisionSlider = null
+		super.onDestroyView()
 	}
 
 	companion object {
+		private const val PICKER_PRICE = "picker_price"
 		fun newInstance() = CurrencyScreen()
+		private fun newPicker(price: Boolean) = CurrencyScreen().apply {
+			requireArguments().putBoolean(PICKER_PRICE, price)
+		}
 	}
 }
