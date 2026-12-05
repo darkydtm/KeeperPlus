@@ -3,6 +3,7 @@ package com.tonapps.tonkeeper.ui.screen.browser.main.list.connected
 import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatTextView
 import com.tonapps.dapp.component.bindBrowserNetworkIcon
+import com.tonapps.dapp.screens.sessions.WcSessionsFragment
 import com.tonapps.tonkeeper.koin.environment
 import com.tonapps.tonkeeper.ui.screen.browser.analytics.DappBrowserAnalytics
 import com.tonapps.tonkeeper.koin.dappScreenFactory
@@ -26,6 +27,10 @@ class ConnectedAppHolder(
 
     override fun onBind(item: ConnectedItem) {
         itemView.setMoonOnClickListener {
+            if (!item.isBrowserConnected) {
+                Navigation.from(context)?.add(WcSessionsFragment.newInstance())
+                return@setMoonOnClickListener
+            }
             Navigation.from(context)?.add(
                 context.dappScreenFactory.create(
                     wallet = item.wallet,
@@ -43,7 +48,11 @@ class ConnectedAppHolder(
             )
         }
         itemView.setOnLongClickListener {
-            onLongClick(item)
+            if (item.isBrowserConnected) {
+                onLongClick(item)
+            } else {
+                Navigation.from(context)?.add(WcSessionsFragment.newInstance())
+            }
             true
         }
         iconView.setImageURI(item.icon)

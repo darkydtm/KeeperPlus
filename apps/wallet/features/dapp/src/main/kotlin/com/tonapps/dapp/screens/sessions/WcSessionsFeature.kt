@@ -15,7 +15,8 @@ import com.tonapps.wallet.data.multichain.account.UnifiedAccountRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
@@ -41,13 +42,16 @@ class WcSessionsFeature(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val walletScopedFlow = unifiedAccountRepository.selectedTonWalletFlow
-        .filterNotNull()
         .flatMapLatest { wallet ->
-            dAppsRepository.connectionsWithDetailsFlow(
-                walletId = wallet.id,
-                accountId = wallet.accountId,
-                mode = wallet.network.value,
-            )
+            if (wallet == null) {
+                flowOf(emptyList())
+            } else {
+                dAppsRepository.connectionsWithDetailsFlow(
+                    walletId = wallet.id,
+                    accountId = wallet.accountId,
+                    mode = wallet.network.value,
+                ).onStart { emit(emptyList()) }
+            }
         }
 
     init {

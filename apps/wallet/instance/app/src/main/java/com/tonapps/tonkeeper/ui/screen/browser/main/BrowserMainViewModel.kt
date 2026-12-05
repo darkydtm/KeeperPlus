@@ -18,6 +18,7 @@ import com.tonapps.wallet.data.browser.entities.BrowserDataEntity
 import com.tonapps.wallet.data.browser.entities.filterByChain
 import com.tonapps.wallet.data.dapps.DAppsRepository
 import com.tonapps.wallet.data.multichain.account.McAccountRepository
+import com.tonapps.wallet.data.multichain.account.UnifiedAccountRepository
 import com.tonapps.wallet.data.dapps.entities.AppConnectEntity
 import com.tonapps.wallet.data.dapps.entities.AppConnectWithDetails
 import com.tonapps.wallet.data.dapps.entities.AppEntity
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,20 +63,28 @@ class BrowserMainViewModel(
     private val environment: Environment,
     private val wcRepository: WcRepository,
     private val dAppsRepository: DAppsRepository,
+    private val unifiedAccountRepository: UnifiedAccountRepository,
 ): BaseWalletVM(app) {
 
     val installId: String
         get() = settings.installId
 
-    val uiConnectedItemsFlow = dAppsRepository.connectionsWithDetailsFlow(
-        walletId = wallet.id,
-        accountId = wallet.accountId,
-        mode = wallet.network.value,
-    ).map { items ->
-        items.filter { it.isBrowserConnected }
-            .groupBy { it.dedupeKey() }
-            .values
-            .map { group -> group.toConnectedItem(wallet) }
+    val uiConnectedItemsFlow = unifiedAccountRepository.selectedTonWalletFlow.flatMapLatest { selected ->
+        if (selected == null || selected.id != wallet.id ||
+            selected.accountId != wallet.accountId || selected.network != wallet.network
+        ) {
+            flowOf(emptyList())
+        } else {
+            dAppsRepository.connectionsWithDetailsFlow(
+                walletId = wallet.id,
+                accountId = wallet.accountId,
+                mode = wallet.network.value,
+            ).map { items ->
+                items.groupBy { it.dedupeKey() to it.isBrowserConnected }
+                    .values
+                    .map { group -> group.toConnectedItem(wallet) }
+            }.onStart { emit(emptyList()) }
+        }
     }
 
     val isDappsDisabled: Boolean
@@ -340,7 +350,7 @@ private fun AppConnectWithDetails.dedupeKey(): Pair<DappProvider, String> {
         ?: return connect.provider to app.url.ifBlank { connect.id }.lowercase()
     val path = when (connect.provider) {
         DappProvider.TonConnect -> uri.path.orEmpty().trimEnd('/')
-        DappProvider.WalletConnect -> ""
+        DappProvider.WalletConnect -> return connect.provider to app.url.trimEnd('/')
     }
     return connect.provider to "$host$path"
 }
@@ -352,6 +362,7 @@ private fun List<AppConnectWithDetails>.toConnectedItem(wallet: WalletEntity): C
         app = details.app.toAppEntity(),
         wcTopics = mapNotNull { it.connect.topic },
         chain = details.chains.singleOrNull()?.id,
+        isBrowserConnected = details.isBrowserConnected,
     )
 }
 

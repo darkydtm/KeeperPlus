@@ -25,7 +25,6 @@ import com.tonapps.tonkeeper.ui.screen.backup.main.BackupScreen
 import com.tonapps.tonkeeper.ui.screen.settings.currency.CurrencyScreen
 import com.tonapps.tonkeeper.ui.screen.name.edit.EditNameScreen
 import com.tonapps.tonkeeper.ui.screen.notifications.NotificationsManageScreen
-import com.tonapps.tonkeeper.ui.screen.settings.apps.AppsScreen
 import com.tonapps.tonkeeper.ui.screen.settings.extensions.ExtensionsScreen
 import com.tonapps.tonkeeper.ui.screen.settings.legal.LegalScreen
 import com.tonapps.tonkeeper.ui.screen.settings.main.list.Adapter
@@ -103,11 +102,7 @@ class SettingsScreen : BaseListWalletScreen<ScreenContext.None>(ScreenContext.No
             } else {
                 showSignOutDialog()
             }
-            is Item.ConnectedApps -> when (viewModel.walletFlow.value) {
-                is Wallet.Multichain -> navigation?.add(WcSessionsFragment.newInstance())
-                is Wallet.Legacy -> navigation?.add(AppsScreen.newInstance(wallet))
-                null -> Unit
-            }
+            is Item.ConnectedApps -> navigation?.add(WcSessionsFragment.newInstance())
             is Item.InstalledExtensions -> navigation?.add(ExtensionsScreen.newInstance(wallet))
             is Item.SearchEngine -> searchPicker(item)
             is Item.DeleteWatchAccount -> deleteAccount()

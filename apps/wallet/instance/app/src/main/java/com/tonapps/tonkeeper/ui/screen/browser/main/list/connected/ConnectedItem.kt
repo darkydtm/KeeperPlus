@@ -10,6 +10,7 @@ data class ConnectedItem(
     val app: AppEntity,
     val wcTopics: List<String> = emptyList(),
     val chain: String? = null,
+    val isBrowserConnected: Boolean = true,
 ): BaseListItem(0) {
 
     val icon: Uri
