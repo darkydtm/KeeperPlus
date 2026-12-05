@@ -37,21 +37,21 @@ class CurrencyViewModel(
 	val pricePicker = MutableStateFlow(false)
 	val currencyFlow = settings.currencyFlow
 	val priceCurrencyFlow = settings.tokenPriceCurrencyFlow
-	val overrideFlow = settings.tokenPriceCurrencyOverrideFlow
+	val separateCurrencyFlow = settings.useSeparateTokenPriceCurrencyFlow
 	val precisionFlow = settings.tokenPricePrecisionFlow
 
 	val uiItemsFlow: Flow<List<Item>> = combine(
-		remoteCurrenciesFlow, settings.currencyFlow, settings.tokenPriceCurrencyOverrideFlow, searchQuery, pricePicker
-	) { currencies, balance, selected, query, price ->
-		buildUiItems(currencies, if (price) selected ?: balance else balance, query, price, selected == null)
+		remoteCurrenciesFlow, currencyFlow, priceCurrencyFlow, searchQuery, pricePicker,
+	) { currencies, primary, selected, query, price ->
+		buildUiItems(currencies, if (price) selected else primary, query)
 	}
 
 	fun selectCurrency(entity: CurrencyEntity): Boolean {
+		val currency = entity.asWalletCurrency() ?: return false
 		if (pricePicker.value) {
-			settings.tokenPriceCurrencyOverride = if (entity.code.isEmpty()) null else entity.asWalletCurrency() ?: return false
+			settings.tokenPriceCurrencyOverride = currency
 			return false
 		}
-		val currency = entity.asWalletCurrency() ?: return false
 		if (currency == settings.currency) return false
 		settings.currency = currency
 		TotalBalancesWorker.run(context)
@@ -62,12 +62,14 @@ class CurrencyViewModel(
 		settings.tokenPricePrecision = value
 	}
 
+	fun useSeparateCurrency(value: Boolean) {
+		settings.useSeparateTokenPriceCurrency = value
+	}
+
 	private fun buildUiItems(
 		currencies: List<CurrencyEntity>,
 		selected: WalletCurrency,
 		query: String,
-		price: Boolean,
-		linked: Boolean,
 	): List<Item> {
 		val rows = currencies.mapNotNull { entity ->
 			entity.asWalletCurrency()?.let { currency -> entity to currency }
@@ -80,17 +82,9 @@ class CurrencyViewModel(
 				entity.name.contains(query, ignoreCase = true) ||
 				entity.symbol?.contains(query, ignoreCase = true) == true
 		}
-		val linkedName = context.getString(com.tonapps.wallet.localization.Localization.currency_follow_balance)
-		val showLinked = price && (query.isEmpty() || linkedName.contains(query, ignoreCase = true))
-		val count = filtered.size + if (showLinked) 1 else 0
-		val items = mutableListOf<Item>()
-		if (showLinked) {
-			items.add(Item(CurrencyEntity(code = "", name = linkedName, image = null, symbol = null, type = CurrencyEntity.TYPE_FIAT), linked, ListCell.getPosition(count, 0)))
+		return filtered.mapIndexed { index, (entity, currency) ->
+			Item(entity, currency == selected, ListCell.getPosition(filtered.size, index))
 		}
-		filtered.forEachIndexed { index, (entity, currency) ->
-			items.add(Item(entity, (!price || !linked) && currency == selected, ListCell.getPosition(count, index + if (showLinked) 1 else 0)))
-		}
-		return items
 	}
 }
 

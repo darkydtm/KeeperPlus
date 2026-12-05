@@ -317,10 +317,21 @@ class SettingsRepository(
 			_tokenPriceCurrencyOverrideFlow.value = value
 		}
 
+	private val _useSeparateTokenPriceCurrencyFlow = MutableStateFlow(prefs.getBoolean("token_price_separate_currency", false))
+	val useSeparateTokenPriceCurrencyFlow = _useSeparateTokenPriceCurrencyFlow.asStateFlow()
+	var useSeparateTokenPriceCurrency: Boolean
+		get() = _useSeparateTokenPriceCurrencyFlow.value
+		set(value) {
+			prefs.putBoolean("token_price_separate_currency", value)
+			_useSeparateTokenPriceCurrencyFlow.value = value
+		}
+
 	val tokenPriceCurrency: WalletCurrency
-		get() = tokenPriceCurrencyOverride ?: currency
-	val tokenPriceCurrencyFlow: Flow<WalletCurrency> = combine(currencyFlow, tokenPriceCurrencyOverrideFlow) { balance, selected ->
-		selected ?: balance
+		get() = if (useSeparateTokenPriceCurrency) tokenPriceCurrencyOverride ?: currency else currency
+	val tokenPriceCurrencyFlow: Flow<WalletCurrency> = combine(
+		currencyFlow, tokenPriceCurrencyOverrideFlow, useSeparateTokenPriceCurrencyFlow,
+	) { primary, selected, separate ->
+		if (separate) selected ?: primary else primary
 	}.distinctUntilChanged()
 
 	private val _tokenPricePrecisionFlow = MutableStateFlow(prefs.getInt("token_price_precision", -1).takeIf { it in 2..8 })
@@ -482,6 +493,7 @@ class SettingsRepository(
             if (rnLegacy.isRequestMigration()) {
                 prefs.clear()
 				_tokenPriceCurrencyOverrideFlow.value = null
+				_useSeparateTokenPriceCurrencyFlow.value = false
 				_tokenPricePrecisionFlow.value = null
                 tokenPrefsFolder.clear()
                 walletPrefsFolder.clear()

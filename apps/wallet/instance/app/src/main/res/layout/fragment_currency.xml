@@ -9,12 +9,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <LinearLayout
-        android:id="@+id/overview"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="@dimen/offsetMedium" />
+	<ScrollView
+		android:id="@+id/overview_scroll"
+		android:layout_width="match_parent"
+		android:layout_height="0dp"
+		android:layout_weight="1">
+
+		<LinearLayout
+			android:id="@+id/overview"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:orientation="vertical"
+			android:paddingHorizontal="@dimen/offsetMedium"
+			android:paddingBottom="@dimen/offsetMedium" />
+	</ScrollView>
 
     <LinearLayout
         android:id="@+id/picker"
