@@ -195,6 +195,7 @@ interface McAccountRepository {
         capabilities: List<AssetCapability>? = null,
         verifiedOnly: Boolean? = null,
         hideDust: Boolean? = null,
+		priceCurrency: String? = null,
     ): AccountsWithTotal
 
     suspend fun fetchWalletTotals(walletId: String, currency: String): WalletTotals
@@ -213,6 +214,7 @@ interface McAccountRepository {
         verifiedOnly: Boolean? = null,
         hideDust: Boolean? = null,
         preferFetchedAccounts: Boolean = false,
+		priceCurrency: String? = null,
     ): AccountsWithTotal?
 
     suspend fun getCoinAccounts(walletId: String): List<AccountEntity>
@@ -1040,8 +1042,8 @@ class AccountRepositoryImpl(
         val requestNumber: Long,
     )
 
-    private fun accountCacheKey(walletId: String, assetId: String, currency: String): String =
-        "$walletId|$assetId|$currency"
+    private fun accountCacheKey(walletId: String, assetId: String, currency: String, priceCurrency: String = currency): String =
+        "$walletId|$assetId|$currency" + if (priceCurrency == currency) "" else "|$priceCurrency"
 
     private fun cacheAccount(cacheKey: String, account: AccountWithDetails, requestNumber: Long): AccountWithDetails {
         val entry = _accounts.merge(cacheKey, CachedAccount(account, requestNumber)) { current, candidate ->
@@ -1066,16 +1068,18 @@ class AccountRepositoryImpl(
         capabilities: List<AssetCapability>?,
         verifiedOnly: Boolean?,
         hideDust: Boolean?,
+		priceCurrency: String?,
     ) = withContext(Dispatchers.IO) {
         val filters = settings.walletAssetsFilters(walletId)
         val currencyCode = currency ?: filters.currency
+		val priceCurrencyCode = priceCurrency ?: currencyCode
         val verifiedOnlyFilter = verifiedOnly ?: filters.verifiedOnly
         val hideDustFilter = hideDust ?: filters.hideDust
         val requestNumber = requestCounter.incrementAndGet()
         val response = withRetry {
             api.multichain.wallets.getWalletAssets(
                 walletId = walletId,
-                currencies = listOf(currencyCode),
+                currencies = listOf(currencyCode, priceCurrencyCode).distinct(),
                 search = query,
                 chain = network?.let { io.walletapi.models.Chain.valueOf(network) },
                 cursor = cursor,
@@ -1093,6 +1097,7 @@ class AccountRepositoryImpl(
         val accounts = mapWalletAssetsResponse(
             walletId = walletId,
             currency = currencyCode,
+			priceCurrency = priceCurrencyCode,
             response = response,
             requestNumber = requestNumber,
         )
@@ -1101,6 +1106,7 @@ class AccountRepositoryImpl(
             saveWalletAssetsResponseCache(
                 walletId = walletId,
                 currency = currencyCode,
+				priceCurrency = priceCurrencyCode,
                 availableOnly = availableOnly,
                 showHidden = showHidden,
                 showAll = showAll,
@@ -1113,7 +1119,7 @@ class AccountRepositoryImpl(
             )
         }
 
-        accounts.copy(accounts = accounts.accounts.map { latestFetchedOr(walletId, currencyCode, it) })
+        accounts.copy(accounts = accounts.accounts.map { latestFetchedOr(walletId, currencyCode, priceCurrencyCode, it) })
     }
 
     override suspend fun fetchWalletTotals(walletId: String, currency: String) = withContext(Dispatchers.IO) {
@@ -1146,12 +1152,15 @@ class AccountRepositoryImpl(
         verifiedOnly: Boolean?,
         hideDust: Boolean?,
         preferFetchedAccounts: Boolean,
+		priceCurrency: String?,
     ): AccountsWithTotal? = withContext(Dispatchers.IO) {
         val filters = settings.walletAssetsFilters(walletId)
         val currencyCode = currency ?: filters.currency
+		val priceCurrencyCode = priceCurrency ?: currencyCode
         val cacheKey = walletAssetsCacheKey(
             walletId = walletId,
             currency = currencyCode,
+			priceCurrency = priceCurrencyCode,
             availableOnly = availableOnly,
             showHidden = showHidden,
             showAll = showAll,
@@ -1171,12 +1180,13 @@ class AccountRepositoryImpl(
         val snapshot = mapWalletAssetsResponse(
             walletId = walletId,
             currency = currencyCode,
+			priceCurrency = priceCurrencyCode,
             response = response,
             requestNumber = DISK_SNAPSHOT_REQUEST_NUMBER,
         )
         when {
             preferFetchedAccounts -> snapshot.copy(
-                accounts = snapshot.accounts.map { latestFetchedOr(walletId, currencyCode, it) },
+                accounts = snapshot.accounts.map { latestFetchedOr(walletId, currencyCode, priceCurrencyCode, it) },
             )
             else -> snapshot
         }
@@ -1187,6 +1197,7 @@ class AccountRepositoryImpl(
         cacheKey = walletAssetsCacheKey(
             walletId = query.walletId,
             currency = query.currency,
+			priceCurrency = query.priceCurrency,
             availableOnly = query.availableOnly,
             showHidden = query.showHidden,
             showAll = query.showAll,
@@ -1207,6 +1218,7 @@ class AccountRepositoryImpl(
             mapWalletAssetsResponse(
                 walletId = query.walletId,
                 currency = query.currency,
+				priceCurrency = query.priceCurrency,
                 response = response,
                 requestNumber = DISK_SNAPSHOT_REQUEST_NUMBER,
             ).accounts
@@ -1223,9 +1235,10 @@ class AccountRepositoryImpl(
     private fun latestFetchedOr(
         walletId: String,
         currency: String,
+		priceCurrency: String,
         account: AccountWithDetails,
     ): AccountWithDetails {
-        val fetched = _accounts[accountCacheKey(walletId, account.asset.id, currency)]
+        val fetched = _accounts[accountCacheKey(walletId, account.asset.id, currency, priceCurrency)]
             ?.takeIf { it.requestNumber > DISK_SNAPSHOT_REQUEST_NUMBER }
         return fetched?.value ?: account
     }
@@ -1233,6 +1246,7 @@ class AccountRepositoryImpl(
     private suspend fun saveWalletAssetsResponseCache(
         walletId: String,
         currency: String,
+		priceCurrency: String,
         availableOnly: Boolean,
         showHidden: Boolean,
         showAll: Boolean,
@@ -1248,6 +1262,7 @@ class AccountRepositoryImpl(
             cacheKey = walletAssetsCacheKey(
                 walletId = walletId,
                 currency = currency,
+				priceCurrency = priceCurrency,
                 availableOnly = availableOnly,
                 showHidden = showHidden,
                 showAll = showAll,
@@ -1265,6 +1280,7 @@ class AccountRepositoryImpl(
     private suspend fun mapWalletAssetsResponse(
         walletId: String,
         currency: String,
+		priceCurrency: String,
         response: GetWalletAssets200Response,
         requestNumber: Long,
     ): AccountsWithTotal {
@@ -1306,12 +1322,16 @@ class AccountRepositoryImpl(
                 balance = AccountBalanceEntity(available = item.balance),
                 asset = asset,
                 rate = item.price.toAssetRateEntity(currency),
+				tokenPriceRate = item.price.toAssetRateEntity(priceCurrency),
                 isHidden = item.isHidden,
             )
         }
 
         accounts.forEach {
-            cacheAccount(accountCacheKey(walletId, it.asset.id, currency), it, requestNumber)
+            cacheAccount(accountCacheKey(walletId, it.asset.id, currency, priceCurrency), it, requestNumber)
+			if (priceCurrency != currency) {
+				cacheAccount(accountCacheKey(walletId, it.asset.id, currency), it.copy(tokenPriceRate = it.rate), requestNumber)
+			}
         }
 
         return AccountsWithTotal(

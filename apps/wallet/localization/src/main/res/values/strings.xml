@@ -655,6 +655,13 @@
     <string name="rename">Rename</string>
     <string name="wallet_name">Wallet Name</string>
     <string name="primary_currency">Primary currency</string>
+    <string name="currency_and_precision">Currency and precision</string>
+    <string name="balance_currency">Balance currency</string>
+    <string name="token_price_currency">Token price currency</string>
+    <string name="token_price_precision">Token price precision</string>
+    <string name="currency_follow_balance">Same as balance</string>
+    <string name="currency_precision_auto">Auto</string>
+    <string name="currency_preview">Example balance: %1$s\n1 TON: %2$s</string>
 
     <string name="later">Later</string>
     <string name="done">Done</string>

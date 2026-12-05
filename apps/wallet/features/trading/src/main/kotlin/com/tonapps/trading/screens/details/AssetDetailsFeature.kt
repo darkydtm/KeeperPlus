@@ -73,6 +73,8 @@ import uikit.extensions.collectFlow
 
 sealed interface AssetDetailsAction : MviAction {
     data object Init : AssetDetailsAction
+	data object PriceCurrencyChanged : AssetDetailsAction
+	data class PricePrecisionChanged(val precision: Int?) : AssetDetailsAction
     data object RefreshBalanceAndHistory : AssetDetailsAction
     data object RealtimeUpdate : AssetDetailsAction
     data object ConfirmBalance : AssetDetailsAction
@@ -103,7 +105,9 @@ sealed interface AssetDetailsState : MviState {
     data object Error : AssetDetailsState
     data class Data(
         val details: AssetDetailsResponse,
+		val balanceCurrencyCode: String,
         val currencyCode: String,
+		val pricePrecision: Int?,
         val sections: AssetDetailsSections,
         val chartData: List<ChartPoint>? = null,
         val chartPeriod: ChartPeriod = AssetDetailsFeature.InitialChartPeriod,
@@ -187,6 +191,8 @@ class AssetDetailsFeature(
 
     private val perpLink = MutableStateFlow<AssetPerpMarket?>(null)
     private val resumed = MutableStateFlow(false)
+	private var loadGeneration = 0
+	private var chartGeneration = 0
     private val perpsLive = perpsPortfolioStore.liveSubscription()
 
     private val perpsGate: StateFlow<PerpsGate?> = combine(
@@ -223,6 +229,15 @@ class AssetDetailsFeature(
         get() = earnBadge.value ?: stakingBadge.value
 
     init {
+		collectFlow(settingsRepository.tokenPriceCurrencyFlow.distinctUntilChanged().drop(1)) {
+			sendAction(AssetDetailsAction.PriceCurrencyChanged)
+		}
+		collectFlow(settingsRepository.tokenPricePrecisionFlow) {
+			sendAction(AssetDetailsAction.PricePrecisionChanged(it))
+		}
+		collectFlow(settingsRepository.currencyFlow.distinctUntilChanged().drop(1)) {
+			sendAction(AssetDetailsAction.Init)
+		}
         collectFlow(
             accountRepoLegacy.selectedWalletFlow.flatMapLatest { wallet ->
                 transactionManager.eventsFlow(wallet)
@@ -269,6 +284,10 @@ class AssetDetailsFeature(
     override suspend fun executeAction(action: AssetDetailsAction) {
         when (action) {
             AssetDetailsAction.Init -> load()
+			AssetDetailsAction.PriceCurrencyChanged -> load()
+			is AssetDetailsAction.PricePrecisionChanged -> setState<AssetDetailsState.Data> {
+				copy(pricePrecision = action.precision)
+			}
             AssetDetailsAction.RefreshBalanceAndHistory -> refreshBalanceAndHistory()
             AssetDetailsAction.RealtimeUpdate -> {
                 mcEventsRepository.invalidateFirstPageCache()
@@ -308,12 +327,16 @@ class AssetDetailsFeature(
     }
 
     private suspend fun load() {
+		val generation = ++loadGeneration
+		chartGeneration++
+		val period = obtainSpecificState<AssetDetailsState.Data>()?.chartPeriod ?: InitialChartPeriod
+		val priceCurrencyCode = settingsRepository.tokenPriceCurrency.code
         setState { AssetDetailsState.Loading }
         try {
             val walletId = accountRepoLegacy.getSelectedWalletId()
             val isMultichainWallet = isMultichainWallet(walletId)
-            val details = tradingRepository.getAssetDetails(assetId, isMultichainWallet)
             val currencyCode = tradingRepository.getCurrency()
+            val details = tradingRepository.getAssetDetails(assetId, isMultichainWallet)
             val tronAddress = if (isMultichainWallet) {
                 null
             } else {
@@ -366,13 +389,21 @@ class AssetDetailsFeature(
                 recentActivities = recentActivities,
                 recentActivitiesWallet = recentActivitiesWallet,
             )
-            perpLink.value = listedPerpMarket(details.asset)
+			val market = listedPerpMarket(details.asset)
+			if (generation != loadGeneration || priceCurrencyCode != settingsRepository.tokenPriceCurrency.code) return
+			if (currencyCode != tradingRepository.getCurrency()) {
+				sendAction(AssetDetailsAction.Init)
+				return
+			}
+			perpLink.value = market
             setState {
                 AssetDetailsState.Data(
                     details = details,
-                    currencyCode = currencyCode,
+					balanceCurrencyCode = currencyCode,
+                    currencyCode = priceCurrencyCode,
+					pricePrecision = settingsRepository.tokenPricePrecision,
                     sections = sections,
-                    chartPeriod = InitialChartPeriod,
+                    chartPeriod = period,
                     isChartLoading = true,
                     apyBadge = shownApyBadge,
                     isHidden = isHidden,
@@ -387,10 +418,14 @@ class AssetDetailsFeature(
             if (hasBalance) {
                 sendAction(AssetDetailsAction.ConfirmBalance)
             }
-            loadChart(details, InitialChartPeriod)
-        } catch (e: Throwable) {
+            loadChart(details, period)
+        } catch (e: CancellationException) {
+			throw e
+		} catch (e: Throwable) {
             L.e(e)
-            setState { AssetDetailsState.Error }
+			if (generation == loadGeneration && priceCurrencyCode == settingsRepository.tokenPriceCurrency.code) {
+				setState { AssetDetailsState.Error }
+			}
         }
     }
 
@@ -422,16 +457,25 @@ class AssetDetailsFeature(
     }
 
     private suspend fun fetchDetails() {
-        try {
-            val isMultichainWallet = isMultichainWallet(accountRepoLegacy.getSelectedWalletId())
-            val details = tradingRepository.getAssetDetails(assetId, isMultichainWallet)
-            stakingBadge.value = loadStakingBadge(details)
-            perpLink.value = listedPerpMarket(details.asset)
-            setState<AssetDetailsState.Data> { copy(details = details) }
-            sendAction(AssetDetailsAction.LoadEarnOffer)
-        } catch (e: Throwable) {
-            L.e(e)
-        }
+		try {
+			val data = obtainSpecificState<AssetDetailsState.Data>() ?: return
+			val generation = loadGeneration
+			val balanceCurrency = tradingRepository.getCurrency()
+			if (balanceCurrency != data.balanceCurrencyCode) return
+			val isMultichainWallet = isMultichainWallet(accountRepoLegacy.getSelectedWalletId())
+			val details = tradingRepository.getAssetDetails(assetId, isMultichainWallet)
+			val badge = loadStakingBadge(details)
+			val market = listedPerpMarket(details.asset)
+			if (generation != loadGeneration || data.currencyCode != settingsRepository.tokenPriceCurrency.code || balanceCurrency != tradingRepository.getCurrency()) return
+			stakingBadge.value = badge
+			perpLink.value = market
+			setState<AssetDetailsState.Data> { copy(details = details, balanceCurrencyCode = balanceCurrency) }
+			sendAction(AssetDetailsAction.LoadEarnOffer)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Throwable) {
+			L.e(e)
+		}
     }
 
     private suspend fun refreshBalanceAndHistory(forceRefresh: Boolean = false) {
@@ -441,7 +485,8 @@ class AssetDetailsFeature(
             return
         }
         val details = data.details
-        val currencyCode = tradingRepository.getCurrency()
+        val currencyCode = data.balanceCurrencyCode
+		if (currencyCode != tradingRepository.getCurrency()) return
         val walletId = accountRepoLegacy.getSelectedWalletId()
         val isMultichainWallet = isMultichainWallet(walletId)
         val tronAddress = if (isMultichainWallet) {
@@ -490,7 +535,7 @@ class AssetDetailsFeature(
         )
         setState<AssetDetailsState.Data> {
             // sections were built from details captured before suspending; drop them if stale
-            if (this.details !== details) {
+            if (this.details !== details || balanceCurrencyCode != currencyCode || currencyCode != tradingRepository.getCurrency() || data.currencyCode != settingsRepository.tokenPriceCurrency.code) {
                 return@setState this
             }
             // A pull-to-refresh began while this cached rebuild was in flight — checking at entry
@@ -505,7 +550,6 @@ class AssetDetailsFeature(
                 else -> true
             }
             copy(
-                currencyCode = currencyCode,
                 sections = if (fetchFailed) {
                     newSections.copy(balance = this.sections.balance)
                 } else {
@@ -747,34 +791,30 @@ class AssetDetailsFeature(
     }
 
     private suspend fun loadChart(details: AssetDetailsResponse, period: ChartPeriod) {
-        setState {
-            val data = this as? AssetDetailsState.Data ?: return@setState this
-            data.copy(isChartLoading = true, isChartError = false)
-        }
-        try {
-            val isMultichainWallet = isMultichainWallet(accountRepoLegacy.getSelectedWalletId())
-            val chart = tradingRepository.getAssetChart(details.asset.id, period, isMultichainWallet)
-            setState {
-                val data = this as? AssetDetailsState.Data ?: return@setState this
-                data.copy(
-                    chartData = chart,
-                    chartPeriod = period,
-                    isChartLoading = false,
-                    isChartError = false,
-                )
-            }
-        } catch (e: Throwable) {
-            L.e(e)
-            setState {
-                val data = this as? AssetDetailsState.Data ?: return@setState this
-                data.copy(
-                    chartData = emptyList(),
-                    chartPeriod = period,
-                    isChartLoading = false,
-                    isChartError = true,
-                )
-            }
-        }
+		val data = obtainSpecificState<AssetDetailsState.Data>() ?: return
+		val currencyCode = data.currencyCode
+		val generation = ++chartGeneration
+		setState<AssetDetailsState.Data> {
+			copy(chartData = null, chartPeriod = period, isChartLoading = true, isChartError = false)
+		}
+		try {
+			val isMultichainWallet = isMultichainWallet(accountRepoLegacy.getSelectedWalletId())
+			val chart = tradingRepository.getAssetChart(details.asset.id, period, isMultichainWallet, currencyCode)
+			if (generation != chartGeneration || currencyCode != settingsRepository.tokenPriceCurrency.code) return
+			setState<AssetDetailsState.Data> {
+				if (this.currencyCode != currencyCode || chartPeriod != period) this
+				else copy(chartData = chart, isChartLoading = false, isChartError = false)
+			}
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Throwable) {
+			L.e(e)
+			if (generation != chartGeneration || currencyCode != settingsRepository.tokenPriceCurrency.code) return
+			setState<AssetDetailsState.Data> {
+				if (this.currencyCode != currencyCode || chartPeriod != period) this
+				else copy(chartData = emptyList(), isChartLoading = false, isChartError = true)
+			}
+		}
     }
 
     private suspend fun loadTokenTransactions(

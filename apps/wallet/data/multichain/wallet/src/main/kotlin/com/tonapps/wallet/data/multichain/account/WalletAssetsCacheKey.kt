@@ -14,6 +14,7 @@ fun walletAssetsCacheKey(
     capabilities: List<AssetCapability>?,
     verifiedOnly: Boolean,
     hideDust: Boolean,
+	priceCurrency: String = currency,
 ): String = buildString {
     appendPart(walletId)
     appendPart(currency)
@@ -25,4 +26,5 @@ fun walletAssetsCacheKey(
     appendNullablePart(capabilities?.map { it.id }?.sorted()?.joinToString(","))
     appendPart(verifiedOnly.toString())
     appendPart(hideDust.toString())
+	if (priceCurrency != currency) appendPart(priceCurrency)
 }

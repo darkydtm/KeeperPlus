@@ -163,6 +163,8 @@ fun WalletScreen(
     val banners by feature.banners.collectAsStateWorkaround()
     val loyalty by feature.loyalty.collectAsStateWorkaround()
     val hiddenBalances by feature.hiddenBalances.collectAsStateWorkaround()
+	val tokenPricePrecision by feature.tokenPricePrecision.collectAsStateWorkaround()
+	val tokenPriceCurrency by feature.tokenPriceCurrency.collectAsStateWorkaround()
     val loyaltyBanner = rememberLoyaltyBanner()
     val shownBanners = remember(banners, loyalty.showsBanner, loyaltyBanner) {
         if (loyalty.showsBanner) {
@@ -483,6 +485,8 @@ fun WalletScreen(
                                                         val apy = assetApy[row.account.asset.id]
                                                         AccountCell(
                                                             account = row.account,
+															priceRate = row.account.tokenPriceRate?.takeIf { it.currencyCode == tokenPriceCurrency.code },
+															tokenPricePrecision = tokenPricePrecision,
                                                             position = defaultBundleType(bundleSize, index),
                                                             onClick = { onOpenAsset(row.account.asset) },
                                                             hiddenBalance = row.hiddenBalance,

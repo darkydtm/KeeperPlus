@@ -47,7 +47,7 @@ class ChartHolder(
         if (chart == null) {
             dateView.setText(Localization.price)
             priceView.text = currentItem.fiatPrice.withCustomSymbol(context)
-            setDiffPrice(currentItem.rateNow.toFloat(), currentItem)
+            currentItem.rateNow?.let { setDiffPrice(it.toFloat(), currentItem) } ?: setDiffPrice("", "")
         } else {
             setData(chart.date, currentItem)
             setPrice(chart.price, currentItem)
@@ -67,7 +67,11 @@ class ChartHolder(
             priceView.text = item.fiatPrice.withCustomSymbol(context)
         } else {
             val coins = Coins.of(price)
-            priceView.text = CurrencyFormatter.formatFiat(item.currency.code, coins).withCustomSymbol(context)
+            priceView.text = (if (item.precision == null) {
+                CurrencyFormatter.formatFiat(item.currency.code, coins)
+            } else {
+                CurrencyFormatter.formatTokenPrice(item.currency.code, coins.value, item.precision)
+            }).withCustomSymbol(context)
         }
         setDiffPrice(price, item)
     }
@@ -77,7 +81,7 @@ class ChartHolder(
             setDiffPrice(item.rateDiff24h.toString(), "")
         } else {
             val firstPrice = item.data.first().price
-            val percent = (price - firstPrice) / firstPrice * 100
+            val percent = if (firstPrice == 0f) 0f else (price - firstPrice) / firstPrice * 100
             val percentFormat = Formatter.percent(percent)
 
             val deltaPrice = Coins.of(price - firstPrice).abs()
@@ -92,7 +96,8 @@ class ChartHolder(
         periodView.selectedPeriod = item.period
         periodView.doOnPeriodSelected = chartPeriodCallback
         priceView.text = item.fiatPrice.withCustomSymbol(context)
-        setDiffPrice(item.rateNow.toFloat(), item)
+		item.rateNow?.let { setDiffPrice(it.toFloat(), item) } ?: setDiffPrice("", "")
+		dateView.setText(Localization.price)
     }
 
     private fun setDiffPrice(percentFormat: String, fiatFormat: CharSequence) {

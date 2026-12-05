@@ -9,6 +9,21 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
+    <LinearLayout
+        android:id="@+id/overview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/offsetMedium" />
+
+    <LinearLayout
+        android:id="@+id/picker"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone">
+
     <uikit.widget.SearchInput
         android:id="@+id/search"
         android:layout_width="match_parent"
@@ -38,4 +53,5 @@
             android:textAppearance="@style/TextAppearance.Body2"
             android:visibility="gone" />
     </FrameLayout>
+    </LinearLayout>
 </LinearLayout>

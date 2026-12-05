@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tonapps.chainkit.core.chain.model.num.Formatter
 import com.tonapps.uikit.icon.UIKitIcon
+import com.tonapps.icu.CurrencyFormatter
+import com.tonapps.wallet.data.multichain.asset.AssetRateEntity
 import com.tonapps.wallet.data.core.HIDDEN_BALANCE
 import com.tonapps.wallet.data.multichain.account.AccountWithDetails
 import com.tonapps.wallet.data.multichain.asset.AssetEntity
@@ -134,6 +136,8 @@ fun AccountCell(
     onClick: () -> Unit = {},
     label: String? = null,
     hiddenBalance: Boolean,
+	priceRate: AssetRateEntity? = account.rate,
+	tokenPricePrecision: Int? = null,
 ) {
     val formattedBalance = remember(account.displayBalance, hiddenBalance) {
         if (hiddenBalance) {
@@ -143,13 +147,14 @@ fun AccountCell(
         }
     }
 
-    val formattedPrice = remember(account.rate) {
-        account.rate?.let {
-            Formatter.formatFiat(
-                value = account.asset.one,
-                rate = it.value
-            )
-        }
+    val formattedPrice = remember(priceRate, tokenPricePrecision, account.asset) {
+		priceRate?.let {
+			if (tokenPricePrecision == null) {
+				Formatter.formatFiat(value = account.asset.one, rate = it.value)
+			} else {
+				CurrencyFormatter.formatTokenPrice(it.currencyCode, java.math.BigDecimal(it.price), tokenPricePrecision).toString()
+			}
+		}
     }
 
     val formattedFiat = remember(account.displayBalance, account.rate, hiddenBalance) {
@@ -165,7 +170,7 @@ fun AccountCell(
         }
     }
 
-    val priceDiff = account.rate?.percentChange24h
+    val priceDiff = priceRate?.percentChange24h
 
     AccountCell(
         asset = account.asset,

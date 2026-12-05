@@ -92,10 +92,11 @@ sealed class Item(type: Int): BaseListItem(type) {
         val square: Boolean,
         val period: ChartPeriod,
         val fiatPrice: CharSequence,
-        val rateNow: Coins,
+		val rateNow: Coins?,
         val rateDiff24h: CharSequence,
         val delta: CharSequence,
-        val currency: WalletCurrency
+        val currency: WalletCurrency,
+        val precision: Int?,
     ): Item(TYPE_CHART)
 
     data class W5Banner(

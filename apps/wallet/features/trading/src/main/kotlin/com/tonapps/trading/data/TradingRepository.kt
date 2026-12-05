@@ -212,7 +212,8 @@ class TradingRepository(
     suspend fun getAssetChart(
         assetId: String,
         period: ChartPeriod,
-        isMultichainWallet: Boolean
+        isMultichainWallet: Boolean,
+		currencyCode: String,
     ): List<ChartPoint> =
         withContext(Async.Io) {
             val endDate = System.currentTimeMillis() / 1000
@@ -228,7 +229,7 @@ class TradingRepository(
                     simCountry = environment.simCountry(),
                     timezone = environment.timezone(),
                     isVpnActive = environment.isVpnActive(),
-                    currency = environment.currency(),
+                    currency = currencyCode,
                 )
             } else {
                 api.trading.assets.getAssetCharts(
@@ -241,7 +242,7 @@ class TradingRepository(
                     simCountry = environment.simCountry(),
                     timezone = environment.timezone(),
                     isVpnActive = environment.isVpnActive(),
-                    currency = environment.currency(),
+                    currency = currencyCode,
                 )
             }
             points.reversed().mapNotNull { point ->

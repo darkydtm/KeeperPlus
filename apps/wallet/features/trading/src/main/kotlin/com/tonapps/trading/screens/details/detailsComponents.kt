@@ -94,6 +94,7 @@ internal fun ChartSection(
     imageUrl: String,
     chainImageUrl: String?,
     currencyCode: String,
+	pricePrecision: Int?,
     chartData: List<ChartPoint>?,
     chartPeriod: ChartPeriod,
     onPeriodChange: (ChartPeriod) -> Unit,
@@ -101,8 +102,8 @@ internal fun ChartSection(
     onOpenEarnVault: (network: String, vaultId: String) -> Unit,
     apyBadge: AssetApyBadge? = null,
 ) {
-    var selectedPoint by remember(chartPeriod) { mutableStateOf<ChartPoint?>(null) }
-	var selectedRange by remember(chartPeriod) { mutableStateOf<Pair<ChartPoint, ChartPoint>?>(null) }
+    var selectedPoint by remember(currencyCode, chartPeriod, chartData) { mutableStateOf<ChartPoint?>(null) }
+	var selectedRange by remember(currencyCode, chartPeriod, chartData) { mutableStateOf<Pair<ChartPoint, ChartPoint>?>(null) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -151,6 +152,7 @@ internal fun ChartSection(
             chartData = chartData,
             chartPeriod = chartPeriod,
             currencyCode = currencyCode,
+			pricePrecision = pricePrecision,
         )
         Spacer(modifier = Modifier.height(4.dp))
         AssetChart(
@@ -420,6 +422,7 @@ private fun ChartHeader(
     chartData: List<ChartPoint>?,
     chartPeriod: ChartPeriod,
     currencyCode: String,
+	pricePrecision: Int?,
 ) {
     val context = LocalContext.current
     val locale = context.locale
@@ -433,7 +436,11 @@ private fun ChartHeader(
     }
 
     val priceText = if (activePrice != null) {
-        CurrencyFormatter.formatFiat(currencyCode, activePrice.toBigDecimal()).toString()
+		if (pricePrecision == null) {
+			CurrencyFormatter.formatFiat(currencyCode, activePrice.toBigDecimal()).toString()
+		} else {
+			CurrencyFormatter.formatTokenPrice(currencyCode, activePrice.toBigDecimal(), pricePrecision).toString()
+		}
     } else {
         ""
     }

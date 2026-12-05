@@ -42,6 +42,7 @@ class EthenaBalanceHolder(parent: ViewGroup) :
 
         if (item.staked) {
             iconView.visibility = View.VISIBLE
+            apyView.visibility = View.VISIBLE
             item.iconRes?.let { iconView.setLocalRes(it) }
             apyView.text = if (item.showApy) {
                 item.apyText
@@ -52,6 +53,8 @@ class EthenaBalanceHolder(parent: ViewGroup) :
             iconView.visibility = View.GONE
             if (item.fiatRate != null && item.rateDiff24h != null) {
                 setRate(item.fiatRate, item.rateDiff24h, item.verified)
+            } else {
+                apyView.visibility = View.GONE
             }
         }
 

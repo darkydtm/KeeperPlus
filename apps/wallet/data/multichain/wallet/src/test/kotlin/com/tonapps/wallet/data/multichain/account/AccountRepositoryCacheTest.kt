@@ -15,6 +15,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
 import io.walletapi.models.Asset
 import io.walletapi.models.AssetInfo
 import io.walletapi.models.AssetPrice
@@ -26,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -351,6 +353,79 @@ class AccountRepositoryCacheTest {
         assertEquals(WalletPerpsTotal.Amount(BigDecimal.parseString("5.11")), totals.perpsTotal)
         coVerify(exactly = 0) { jsonCacheRepository.save(any(), any(), any(), any()) }
     }
+
+	@Test
+	fun `separate token quote is absent when response only has balance currency`() = runTest {
+		givenNetworkAnswer {
+			assetsResponse(FRESH_BALANCE).copy(assets = listOf(tonAsset(FRESH_BALANCE).copy(
+				price = AssetPrice(prices = mapOf(CURRENCY to 2.0)),
+			)))
+		}
+
+		val account = repository.fetchAccounts(WALLET_ID, currency = CURRENCY, priceCurrency = "EUR").accounts.single()
+
+		assertEquals(CURRENCY, account.rate?.currencyCode)
+		assertNull(account.tokenPriceRate)
+		val cached = repository.findAccount(WALLET_ID, TON_ASSET_ID, currencyOverride = CURRENCY)
+		assertEquals(FRESH_BALANCE, cached?.balance?.available)
+		assertEquals(CURRENCY, cached?.tokenPriceRate?.currencyCode)
+		verify(exactly = 1) {
+			api.multichain.wallets.getWalletAssets(
+				walletId = WALLET_ID, currencies = listOf(CURRENCY, "EUR"), assetIds = any(),
+				capabilities = any(), chain = any(), network = any(), search = any(),
+				availableOnly = any(), showHidden = any(), showAll = any(), verifiedOnly = any(),
+				hideDust = any(), limit = any(), cursor = any(), xWalletId = any(),
+			)
+		}
+	}
+
+	@Test
+	fun `different price currencies do not reuse cached account quotes`() = runTest {
+		givenNetworkAnswer {
+			assetsResponse(FRESH_BALANCE).copy(assets = listOf(tonAsset(FRESH_BALANCE).copy(
+				price = AssetPrice(prices = mapOf(CURRENCY to 2.0, "EUR" to 3.0, "GBP" to 4.0)),
+			)))
+		}
+
+		val eur = repository.fetchAccounts(WALLET_ID, currency = CURRENCY, priceCurrency = "EUR").accounts.single()
+		val gbp = repository.fetchAccounts(WALLET_ID, currency = CURRENCY, priceCurrency = "GBP").accounts.single()
+
+		assertEquals("EUR", eur.tokenPriceRate?.currencyCode)
+		assertEquals("GBP", gbp.tokenPriceRate?.currencyCode)
+	}
+
+	@Test
+	fun `page keys preserve single currency compatibility and isolate quote currencies`() {
+		fun key(priceCurrency: String? = null): String {
+			val args = WalletAssetsQuery(WALLET_ID, CURRENCY, verifiedOnly = false, hideDust = false)
+			return walletAssetsCacheKey(
+				walletId = args.walletId, currency = args.currency, availableOnly = false,
+				showHidden = false, showAll = false, query = null, network = null,
+				capabilities = null, verifiedOnly = false, hideDust = false,
+				priceCurrency = priceCurrency ?: CURRENCY,
+			)
+		}
+
+		assertEquals(key(), key(CURRENCY))
+		assertNotEquals(key(), key("EUR"))
+		assertNotEquals(key("EUR"), key("GBP"))
+	}
+
+	@Test
+	fun `single currency account fetch does not replace cached page quote`() = runTest {
+		val quoted = tonAsset(STALE_BALANCE).copy(price = AssetPrice(prices = mapOf(CURRENCY to 2.0, "EUR" to 3.0)))
+		val response = assetsResponse(STALE_BALANCE).copy(assets = listOf(quoted))
+		givenNetworkAnswer { response }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } returns JsonResponseCache.encode(response)
+		givenSingleAsset(TON_ASSET_ID, tonAsset(FRESH_BALANCE))
+
+		repository.fetchAccounts(WALLET_ID, currency = CURRENCY, priceCurrency = "EUR")
+		repository.findAccount(WALLET_ID, TON_ASSET_ID, forceRefresh = true)
+		val cached = repository.getCachedAccounts(WALLET_ID, currency = CURRENCY, priceCurrency = "EUR", preferFetchedAccounts = true)
+
+		assertEquals("EUR", cached?.accounts?.single()?.tokenPriceRate?.currencyCode)
+		assertEquals(STALE_BALANCE, cached?.accounts?.single()?.balance?.available)
+	}
 
     private fun givenSingleAssetFailure() {
         every {

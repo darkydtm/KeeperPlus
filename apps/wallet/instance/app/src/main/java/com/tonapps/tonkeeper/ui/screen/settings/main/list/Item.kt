@@ -76,7 +76,7 @@ sealed class Item(type: Int, val name: String): BaseListItem(type) {
         code: String,
         position: ListCell.Position
     ): Text(
-        titleRes = Localization.currency,
+        titleRes = Localization.currency_and_precision,
         value = code,
         position = position,
         name = "currency"

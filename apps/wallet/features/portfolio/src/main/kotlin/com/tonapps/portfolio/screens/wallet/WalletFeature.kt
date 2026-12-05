@@ -320,12 +320,13 @@ class WalletFeature(
     private val accounts: Flow<PagingData<AccountWithDetails>> = combine(
         merge(walletIdRefresh, balanceRefreshSignal.mapNotNull { accountRepoLegacy.getSelectedWalletId() }),
         settingsRepository.currencyFlow,
+		settingsRepository.tokenPriceCurrencyFlow,
         settingsRepository.safeModeChangedFlow,
         settingsRepository.hideDustAssetsFlow,
-    ) { walletId, walletCurrency, _, _ ->
-        walletId to walletCurrency.code
+    ) { walletId, walletCurrency, priceCurrency, _, _ ->
+		Triple(walletId, walletCurrency.code, priceCurrency.code)
     }
-        .flatMapLatest { (walletId, currencyCode) ->
+        .flatMapLatest { (walletId, currencyCode, priceCurrencyCode) ->
             val previous = assetsTotal.value
             if (previous != null &&
                 (previous.walletId != walletId || previous.currencyCode != currencyCode)
@@ -333,7 +334,7 @@ class WalletFeature(
                 assetsTotal.value = null
                 isTotalStale.value = true
             }
-            val assetsQuery = walletAssetsQuery(walletId, currencyCode)
+            val assetsQuery = walletAssetsQuery(walletId, currencyCode, priceCurrencyCode)
             Pager(
                 config = PagingConfig(
                     initialLoadSize = WALLET_ASSETS_PAGE_SIZE,
@@ -346,6 +347,7 @@ class WalletFeature(
                         accountRepo = accountRepo,
                         walletId = assetsQuery.walletId,
                         currency = assetsQuery.currency,
+						priceCurrency = assetsQuery.priceCurrency,
                         query = assetsQuery.query,
                         network = assetsQuery.network,
                         availableOnly = assetsQuery.availableOnly,
@@ -382,6 +384,10 @@ class WalletFeature(
             }
         }
         .cachedIn(viewModelScope)
+
+	val tokenPricePrecision = settingsRepository.tokenPricePrecisionFlow
+	val tokenPriceCurrency = settingsRepository.tokenPriceCurrencyFlow
+		.cacheState(initialValue = settingsRepository.tokenPriceCurrency)
 
     // Mapped after cachedIn: a toggle re-maps the cached pages instead of reloading them.
     val accountsFlow: Flow<PagingData<WalletAccountItem>> = combine(accounts, hiddenBalances) { pagingData, hiddenBalance ->
@@ -542,13 +548,14 @@ class WalletFeature(
     private val cachedAccounts: StateFlow<List<AccountWithDetails>> = combine(
         selectedWalletId,
         settingsRepository.currencyFlow,
+		settingsRepository.tokenPriceCurrencyFlow,
         settingsRepository.safeModeChangedFlow,
         settingsRepository.hideDustAssetsFlow,
-    ) { walletId, walletCurrency, _, _ ->
-        walletId to walletCurrency.code
+    ) { walletId, walletCurrency, priceCurrency, _, _ ->
+		Triple(walletId, walletCurrency.code, priceCurrency.code)
     }
-        .flatMapLatest { (walletId, currencyCode) ->
-            accountRepo.observeCachedAccounts(walletAssetsQuery(walletId, currencyCode))
+        .flatMapLatest { (walletId, currencyCode, priceCurrencyCode) ->
+            accountRepo.observeCachedAccounts(walletAssetsQuery(walletId, currencyCode, priceCurrencyCode))
         }
         .cacheState(initialValue = emptyList())
 
@@ -925,11 +932,12 @@ class WalletFeature(
     ) { wallet, _ -> wallet?.takeIf { allowHardware || !it.isHardware }?.id?.takeIf { feature.isEnabled } }
         .distinctUntilChanged()
 
-    private fun walletAssetsQuery(walletId: String, currencyCode: String): WalletAssetsQuery {
+    private fun walletAssetsQuery(walletId: String, currencyCode: String, priceCurrencyCode: String): WalletAssetsQuery {
         val filters = settingsRepository.walletAssetsFilters(walletId)
         return WalletAssetsQuery(
             walletId = walletId,
             currency = currencyCode,
+			priceCurrency = priceCurrencyCode,
             verifiedOnly = filters.verifiedOnly,
             hideDust = filters.hideDust,
         )

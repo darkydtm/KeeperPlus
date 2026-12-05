@@ -25,8 +25,8 @@ class Holder(
     override fun onBind(item: Item) {
         itemIconView.setMoonOnClickListener { onClick(item.currency) }
         itemIconView.position = item.position
-        itemIconView.text = item.currency.code
-        itemIconView.description = item.currency.name
+        itemIconView.text = item.currency.code.ifEmpty { item.currency.name }
+        itemIconView.description = item.currency.name.takeIf { item.currency.code.isNotEmpty() }
 
         if (item.selected) {
             itemIconView.iconRes = UIKitIcon.ic_donemark_thin_28

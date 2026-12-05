@@ -31,16 +31,22 @@ import com.tonapps.blockchain.model.legacy.WalletCurrency
 import com.tonapps.blockchain.model.legacy.WalletType
 import com.tonapps.wallet.data.events.EventsRepository
 import com.tonapps.wallet.data.rates.RatesRepository
+import com.tonapps.wallet.data.rates.entity.RatesEntity
 import com.tonapps.wallet.data.settings.SettingsRepository
 import com.tonapps.wallet.data.token.TokenRepository
 import com.tonapps.wallet.data.token.entities.AccountTokenEntity
 import com.tonapps.wallet.localization.Localization
 import io.tonapi.models.AccountEvent
+import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -53,6 +59,7 @@ import uikit.chart.ChartPeriod
 import uikit.chart.ChartPoint
 
 // TODO Refactor this class
+@OptIn(ExperimentalCoroutinesApi::class)
 class TokenViewModel(
     app: Application,
     private val wallet: WalletEntity,
@@ -84,8 +91,14 @@ class TokenViewModel(
     val usdeDisabled: Boolean
         get() = api.getConfig(wallet.network).flags.disableUsde
 
-    private val _tokensFlow = MutableStateFlow<List<AccountTokenEntity>?>(null)
-    val tokensFlow = _tokensFlow.asStateFlow().filterNotNull()
+	private val balanceFlow = MutableStateFlow<Pair<WalletCurrency, List<AccountTokenEntity>>?>(null)
+	val tokensFlow = balanceFlow.filterNotNull().map { it.second }
+	private val balanceDataFlow = balanceFlow.filterNotNull().map { (currency, list) ->
+		val token = list.first { it.address == tokenAddress }
+		val staked = list.firstOrNull { it.isTsUSDe }
+		val rates = ratesRepository.getRates(wallet.network, currency, listOfNotNull(token.address, staked?.address))
+		Triple(currency to list, rates, tokenRepository.getEthena(wallet.accountId, wallet.id))
+	}
 
     val tokenFlow =
         tokensFlow.map { it.firstOrNull { token -> token.address == tokenAddress } }.filterNotNull()
@@ -97,8 +110,34 @@ class TokenViewModel(
         MutableStateFlow<MutableList<HistoryItem>>(mutableListOf(HistoryItem.Loader(0, 0)))
     val uiHistoryFlow = _uiHistoryFlow.asStateFlow().filterNotNull()
 
-    private val _chartFlow = MutableStateFlow<List<ChartEntity>?>(null)
-    private val chartFlow = _chartFlow.asStateFlow().filterNotNull()
+    private data class PriceData(
+        val currency: WalletCurrency,
+        val period: ChartPeriod,
+        val rate: Coins?,
+        val diff24h: String,
+        val diff7d: String,
+        val chart: List<ChartEntity>,
+    )
+
+    private val chartPeriodFlow = MutableStateFlow(settingsRepository.chartPeriod)
+    private val priceFlow = combine(tokenFlow, settingsRepository.tokenPriceCurrencyFlow, chartPeriodFlow) { token, currency, period ->
+        Triple(token, currency, period)
+    }.onEach {
+        clearPrices()
+    }.flatMapLatest { (token, currency, period) ->
+        flow {
+            emit(PriceData(currency, period, null, "", "", emptyList()))
+            val rates = runCatching { api.getRates(wallet.network, currency.code, listOf(token.address)) }.getOrNull()
+            val quote = rates?.get(token.address)
+            val rate = quote?.prices?.get(currency.code)?.let { runCatching { Coins.of(BigDecimal(it)) }.getOrNull() }
+            val chart = if (rate != null && !token.isStable && !token.isUsdt && !token.isTrc20 && !token.isUSDe) {
+                runCatching { loadChart(token, currency, period) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            emit(PriceData(currency, period, rate, quote?.diff24h?.get(currency.code) ?: "", quote?.diff7d?.get(currency.code) ?: "", chart))
+        }.flowOn(Dispatchers.IO)
+    }
 
     private val scope = viewModelScope + Async.ioContext()
 
@@ -112,82 +151,75 @@ class TokenViewModel(
         }.flowOn(Dispatchers.IO)
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            getData()
-        }
+		viewModelScope.launch(Dispatchers.IO) {
+			settingsRepository.currencyFlow.collectLatest { currency ->
+				_uiItemsFlow.value = _uiItemsFlow.value?.map { item ->
+					when (item) {
+						is Item.Balance -> item.copy(fiat = "")
+						is Item.EthenaBalance -> item.copy(fiatFormat = "")
+						else -> item
+					}
+				}
+				getData(currency = currency)
+			}
+		}
 
         transactionManager.eventsFlow(wallet).collectFlow {
             getData(true)
         }
 
         combine(
-            tokenFlow,
-            tokensFlow,
-            chartFlow,
+			balanceDataFlow,
+            priceFlow,
             settingsRepository.walletPrefsChangedFlow,
-			combine(trc20TransferDefaultFeesFlow, settingsRepository.batteryFeeEnabledFlow) { fees, _ -> fees }
-        ) { token, list, chart, _, trc20DefaultFees ->
+			combine(trc20TransferDefaultFeesFlow, settingsRepository.batteryFeeEnabledFlow, settingsRepository.tokenPricePrecisionFlow) { fees, _, precision -> fees to precision }
+		) { (balance, rates, ethena), price, _, (trc20DefaultFees, precision) ->
+			val (balanceCurrency, list) = balance
+			val token = list.firstOrNull { it.address == tokenAddress } ?: return@combine
             buildItems(
                 token,
                 list,
-                chart,
-                tokenRepository.getEthena(wallet.accountId, wallet.id),
-                trc20DefaultFees
+				balanceCurrency,
+                price,
+				rates,
+				ethena,
+                trc20DefaultFees,
+                precision
             )
         }.launchIn(scope)
     }
 
-    private suspend fun getData(refresh: Boolean = false) {
+	private suspend fun getData(refresh: Boolean = false, currency: WalletCurrency = settingsRepository.currency) {
         tronAddress = accountRepository.getTronAddressOrNull(wallet.id)
 
         val list = tokenRepository.get(
-            settingsRepository.currency, wallet.accountId, wallet.network, refresh = refresh
+			currency, wallet.accountId, wallet.network, refresh = refresh
         ) ?: return
         val token = list.firstOrNull { it.address == tokenAddress } ?: return
 
-        val ethena = if (!rawUsde && token.isUSDe && !usdeDisabled) {
+        if (!rawUsde && token.isUSDe && !usdeDisabled) {
             tokenRepository.getEthena(wallet.accountId, wallet.id, true)
-        } else if (token.isTsUSDe && !usdeDisabled) {
-            tokenRepository.getEthena(wallet.accountId, wallet.id)
-        } else {
-            null
         }
-
-        _tokensFlow.value = list
-        buildItems(token, list, emptyList(), ethena, null)
-        load(token)
+		if (currency != settingsRepository.currency) return
+		balanceFlow.value = currency to list
+        loadHistory(token)
     }
 
     fun setChartPeriod(period: ChartPeriod) {
+        if (period == chartPeriodFlow.value) return
+		clearPrices(period)
         settingsRepository.chartPeriod = period
-        tokenFlow.take(1).onEach {
-            loadChartPeriod(it, period)
-        }.launchIn(viewModelScope)
+        chartPeriodFlow.value = period
     }
 
-    private suspend fun loadChartPeriod(token: AccountTokenEntity, period: ChartPeriod) {
-        _chartFlow.value = emptyList()
-
-        when (period) {
-            ChartPeriod.hour -> loadHourChart(token)
-            ChartPeriod.day -> loadDayChart(token)
-            ChartPeriod.week -> loadWeekChart(token)
-            ChartPeriod.month -> loadMonthChart(token)
-            ChartPeriod.halfYear -> load6MonthChart(token)
-            ChartPeriod.year -> loadYearChart(token)
+	private fun clearPrices(period: ChartPeriod = chartPeriodFlow.value) {
+        _uiItemsFlow.value = _uiItemsFlow.value?.mapNotNull { item ->
+            when (item) {
+				is Item.Chart -> item.copy(data = emptyList(), fiatPrice = "", rateNow = null, rateDiff24h = "", delta = "", period = period)
+                is Item.EthenaBalance -> item.copy(fiatRate = null, rateDiff24h = null)
+                else -> item
+            }
         }
-    }
-
-    private suspend fun load(token: AccountTokenEntity) = withContext(Dispatchers.IO) {
-        /*if (token.verified) {
-            loadHistory(token)
-            loadChartPeriod(token, settingsRepository.chartPeriod)
-        } else {
-            _chartFlow.value = emptyList()
-            loadHistory(token)
-        }*/
-        loadHistory(token)
-        loadChartPeriod(token, settingsRepository.chartPeriod)
     }
 
     fun loadMore() {
@@ -217,22 +249,25 @@ class TokenViewModel(
     private suspend fun buildItems(
         token: AccountTokenEntity,
         tokens: List<AccountTokenEntity>,
-        charts: List<ChartEntity>,
+		balanceCurrency: WalletCurrency,
+        price: PriceData,
+		rates: RatesEntity,
         ethena: EthenaEntity?,
         trc20DefaultFees: Trc20TransferDefaultFees?,
+        precision: Int?,
     ) {
-        val currency = settingsRepository.currency.code
+		if (balanceCurrency != settingsRepository.currency) return
+		val currency = balanceCurrency.code
         val items = mutableListOf<Item>()
+        val priceRate = price.rate.takeIf {
+            price.currency == settingsRepository.tokenPriceCurrency && price.period == chartPeriodFlow.value
+        }
 
         var headerBalance = token.balance.uiBalance
 
         val balanceItems = mutableListOf<Item.EthenaBalance>()
 
         val tokenTsUsde = tokens.firstOrNull { it.isTsUSDe }
-
-        val rates = ratesRepository.getRates(
-            wallet.network, settingsRepository.currency, listOfNotNull(token.address, tokenTsUsde?.address)
-        )
 
         if (token.isUSDe && !rawUsde) {
             val stonfiBalance = tokenTsUsde?.let {
@@ -257,8 +292,11 @@ class TokenViewModel(
                         compact = true,
                     ),
                     fiatFormat = CurrencyFormatter.format(currency, token.fiat, compact = true),
-                    fiatRate = CurrencyFormatter.format(currency, token.rateNow, compact = true),
-                    rateDiff24h = rates.getDiff7d(token.address),
+                    fiatRate = priceRate?.let {
+                        if (precision == null) CurrencyFormatter.format(price.currency.code, it, compact = true)
+                        else CurrencyFormatter.formatTokenPrice(price.currency.code, it.value, precision)
+                    },
+                    rateDiff24h = priceRate?.let { price.diff7d },
                     verified = token.token.verification == TokenEntity.Verification.whitelist,
                     hiddenBalance = settingsRepository.hiddenBalances,
                 )
@@ -387,62 +425,48 @@ class TokenViewModel(
             )
         }
 
-        if (!token.isUsdt && !token.isTrc20 && !token.isUSDe) {
-            if ((charts.size == 1 && charts.first().isEmpty) || !token.hasRate) {
-                _uiItemsFlow.value = items
-                return
-            }
-
-            val period = settingsRepository.chartPeriod
-            val fiatPrice: CharSequence
+		if (!token.isUsdt && !token.isTrc20 && !token.isUSDe) {
+			val charts = if (priceRate == null) emptyList() else price.chart
+            val priceCurrency = price.currency.code
+			val fiatPrice = priceRate?.let { CurrencyFormatter.formatTokenPrice(priceCurrency, it.value, precision) } ?: ""
             val rateDiff24h: String
             val delta: CharSequence
-            if (2 >= charts.size) {
-                fiatPrice = CurrencyFormatter.format(currency, token.rateNow)
-                rateDiff24h = token.rateDiff24h
+			if (priceRate == null || charts.size <= 2) {
+				rateDiff24h = if (priceRate == null) "" else price.diff24h
                 delta = ""
             } else {
                 val maxPrice = charts.maxOf { it.price }
                 val minPrice = charts.minOf { it.price }
-
-                val firstFiatPrice = token.rateNow.toFloat()
+                val firstFiatPrice = priceRate.toFloat()
                 val lastFiatPrice = charts.first().price
-
                 val priceDelta: Coins
                 val growPercent: Float
-
-                if (maxPrice == minPrice) {
+                if (maxPrice == minPrice || firstFiatPrice == 0f) {
                     priceDelta = Coins.ZERO
                     growPercent = 0f
                 } else {
                     priceDelta = Coins.of(firstFiatPrice - lastFiatPrice, token.decimals)
                     growPercent = (firstFiatPrice - lastFiatPrice) / firstFiatPrice * 100
                 }
-
-
-                val priceDeltaFormat = CurrencyFormatter.formatFiat(currency, priceDelta)
-                val growPercentFormat = Formatter.percent(growPercent)
-
-                fiatPrice =
-                    CurrencyFormatter.format(settingsRepository.currency.code, token.rateNow)
-                rateDiff24h = growPercentFormat
-                delta = priceDeltaFormat
+                delta = CurrencyFormatter.formatFiat(priceCurrency, priceDelta)
+                rateDiff24h = Formatter.percent(growPercent)
             }
-
             items.add(
                 Item.Chart(
                     data = charts.map { ChartPoint(date = it.date, price = it.price) },
-                    square = period == ChartPeriod.hour,
-                    period = period,
+                    square = price.period == ChartPeriod.hour,
+                    period = price.period,
                     fiatPrice = fiatPrice,
                     rateDiff24h = rateDiff24h,
                     delta = delta,
-                    currency = settingsRepository.currency,
-                    rateNow = token.rateNow
+                    currency = price.currency,
+                    rateNow = priceRate,
+                    precision = precision,
                 )
             )
         }
 
+		if (balanceCurrency != settingsRepository.currency || price.currency != settingsRepository.tokenPriceCurrency || price.period != chartPeriodFlow.value || precision != settingsRepository.tokenPricePrecision) return
         _uiItemsFlow.value = items
     }
 
@@ -557,52 +581,17 @@ class TokenViewModel(
     }
 
     private suspend fun loadChart(
-        token: AccountTokenEntity, startDateSeconds: Long, endDateSeconds: Long
-    ) = withContext(Dispatchers.IO) {
-        val chart = if (!token.isStable) {
-            api.loadChart(
-                token.address, settingsRepository.currency.code, startDateSeconds, endDateSeconds
-            )
-        } else {
-            emptyList()
+        token: AccountTokenEntity, currency: WalletCurrency, period: ChartPeriod
+    ): List<ChartEntity> = withContext(Dispatchers.IO) {
+        val end = System.currentTimeMillis() / 1000
+        val duration = when (period) {
+            ChartPeriod.hour -> 60L * 60
+            ChartPeriod.day -> 60L * 60 * 24
+            ChartPeriod.week -> 60L * 60 * 24 * 7
+            ChartPeriod.month -> 60L * 60 * 24 * 30
+            ChartPeriod.halfYear -> 60L * 60 * 24 * 30 * 6
+            ChartPeriod.year -> 60L * 60 * 24 * 365
         }
-
-        _chartFlow.value = chart.ifEmpty { listOf(ChartEntity.EMPTY) }
-    }
-
-    private suspend fun loadHourChart(token: AccountTokenEntity) {
-        val endDateSeconds = System.currentTimeMillis() / 1000
-        val startDateSeconds = endDateSeconds - 60 * 60
-        loadChart(token, startDateSeconds, endDateSeconds)
-    }
-
-    private suspend fun loadDayChart(token: AccountTokenEntity) {
-        val endDateSeconds = System.currentTimeMillis() / 1000
-        val startDateSeconds = endDateSeconds - 60 * 60 * 24
-        loadChart(token, startDateSeconds, endDateSeconds)
-    }
-
-    private suspend fun loadWeekChart(token: AccountTokenEntity) {
-        val endDateSeconds = System.currentTimeMillis() / 1000
-        val startDateSeconds = endDateSeconds - 60 * 60 * 24 * 7
-        loadChart(token, startDateSeconds, endDateSeconds)
-    }
-
-    private suspend fun loadMonthChart(token: AccountTokenEntity) {
-        val endDateSeconds = System.currentTimeMillis() / 1000
-        val startDateSeconds = endDateSeconds - 60 * 60 * 24 * 30
-        loadChart(token, startDateSeconds, endDateSeconds)
-    }
-
-    private suspend fun load6MonthChart(token: AccountTokenEntity) {
-        val endDateSeconds = System.currentTimeMillis() / 1000
-        val startDateSeconds = endDateSeconds - 60 * 60 * 24 * 30 * 6
-        loadChart(token, startDateSeconds, endDateSeconds)
-    }
-
-    private suspend fun loadYearChart(token: AccountTokenEntity) {
-        val endDateSeconds = System.currentTimeMillis() / 1000
-        val startDateSeconds = endDateSeconds - 60 * 60 * 24 * 365
-        loadChart(token, startDateSeconds, endDateSeconds)
+        api.loadChart(token.address, currency.code, end - duration, end)
     }
 }

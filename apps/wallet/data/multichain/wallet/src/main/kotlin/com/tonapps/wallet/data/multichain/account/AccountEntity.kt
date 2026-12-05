@@ -92,6 +92,7 @@ data class AccountWithDetails(
     val asset: AssetEntity,
     val rate: AssetRateEntity?,
     val isHidden: Boolean = false,
+	val tokenPriceRate: AssetRateEntity? = rate,
 ) {
     val unitBalance: BaseUnit by lazyUnsafe {
         asset.value.decimals.baseUnit(balance.available)

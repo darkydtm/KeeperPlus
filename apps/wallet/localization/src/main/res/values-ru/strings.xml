@@ -67,6 +67,7 @@
     <string name="backup_check_error_subtitle">Некоторые слова не совпадают с вашей фразой. Проверьте фразу и попробуйте ещё раз.</string>
     <string name="backup_check_subtitle">Давайте проверим, все ли вы записали правильно. Введите слова %1$d, %2$d, и %3$d.</string>
     <string name="badge_new">NEW</string>
+    <string name="balance_currency">Валюта баланса</string>
     <string name="balance_prefix">Баланс: %1$s</string>
     <string name="banner_top">Сейчас вы используете экспериментальную версию Keeper+.</string>
     <string name="banner_top_button">Установить стабильную</string>
@@ -278,7 +279,11 @@
     <string name="credit_card_subtitle">Visa или Mastercard</string>
     <string name="crypto">Крипта</string>
     <string name="currency">Валюта</string>
+    <string name="currency_and_precision">Валюта и точность</string>
+    <string name="currency_follow_balance">Как у баланса</string>
     <string name="currency_not_found">Валюта не найдена</string>
+    <string name="currency_precision_auto">Авто</string>
+    <string name="currency_preview">Пример баланса: %1$s\n1 TON: %2$s</string>
     <string name="customize">Кастомизировать</string>
     <string name="customize_wallet_subtitle">Имя и иконка кошелька хранятся локально на вашем устройстве.</string>
     <string name="customize_wallet_title">Кастомизируйте свой кошелёк</string>
@@ -1683,6 +1688,8 @@
     <string name="today">Сегодня</string>
     <string name="token_details">Подробности токена</string>
     <string name="token_id">Идентификатор токена</string>
+    <string name="token_price_currency">Валюта цен токенов</string>
+    <string name="token_price_precision">Точность цен токенов</string>
     <string name="tokenized_etfs">Токенизированные ETF</string>
     <string name="tokenized_stocks">Токенизированные акции</string>
     <string name="tokens">Токены</string>

@@ -11,4 +11,5 @@ data class WalletAssetsQuery(
     val showHidden: Boolean = false,
     val showAll: Boolean = false,
     val capabilities: List<AssetCapability>? = null,
+	val priceCurrency: String = currency,
 )

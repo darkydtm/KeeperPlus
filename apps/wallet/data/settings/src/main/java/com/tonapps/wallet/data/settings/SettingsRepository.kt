@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -305,6 +306,33 @@ class SettingsRepository(
             }
         }
 
+	private val _tokenPriceCurrencyOverrideFlow = MutableStateFlow(
+		prefs.getString("token_price_currency", null)?.let { WalletCurrency.of(it) ?: WalletCurrency.fiatOrNull(it) }
+	)
+	val tokenPriceCurrencyOverrideFlow = _tokenPriceCurrencyOverrideFlow.asStateFlow()
+	var tokenPriceCurrencyOverride: WalletCurrency?
+		get() = _tokenPriceCurrencyOverrideFlow.value
+		set(value) {
+			prefs.putString("token_price_currency", value?.code)
+			_tokenPriceCurrencyOverrideFlow.value = value
+		}
+
+	val tokenPriceCurrency: WalletCurrency
+		get() = tokenPriceCurrencyOverride ?: currency
+	val tokenPriceCurrencyFlow: Flow<WalletCurrency> = combine(currencyFlow, tokenPriceCurrencyOverrideFlow) { balance, selected ->
+		selected ?: balance
+	}.distinctUntilChanged()
+
+	private val _tokenPricePrecisionFlow = MutableStateFlow(prefs.getInt("token_price_precision", -1).takeIf { it in 2..8 })
+	val tokenPricePrecisionFlow = _tokenPricePrecisionFlow.asStateFlow()
+	var tokenPricePrecision: Int?
+		get() = _tokenPricePrecisionFlow.value
+		set(value) {
+			require(value == null || value in 2..8)
+			if (value == null) prefs.remove("token_price_precision") else prefs.putInt("token_price_precision", value)
+			_tokenPricePrecisionFlow.value = value
+		}
+
     var language: Language =
         Language(prefs.getString(LANGUAGE_CODE_KEY, Language.DEFAULT) ?: Language.DEFAULT)
         @SuppressLint("UseKtx")
@@ -453,6 +481,8 @@ class SettingsRepository(
         scope.launch(Dispatchers.IO) {
             if (rnLegacy.isRequestMigration()) {
                 prefs.clear()
+				_tokenPriceCurrencyOverrideFlow.value = null
+				_tokenPricePrecisionFlow.value = null
                 tokenPrefsFolder.clear()
                 walletPrefsFolder.clear()
 

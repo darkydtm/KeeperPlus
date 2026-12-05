@@ -33,6 +33,7 @@ class AccountsPagingSource(
     private val onTotalLoaded: ((AccountsWithTotal) -> Unit)? = null,
     private val onNetworkConfirmed: (() -> Unit)? = null,
     private val onLoadError: ((Throwable) -> Unit)? = null,
+	private val priceCurrency: String? = null,
 ) : PagingSource<String, AccountWithDetails>() {
 
     private val sessionKey = buildSessionKey()
@@ -169,6 +170,7 @@ class AccountsPagingSource(
                 verifiedOnly = verifiedOnly,
                 hideDust = hideDust,
                 preferFetchedAccounts = true,
+				priceCurrency = priceCurrency,
             )
         } catch (e: CancellationException) {
             throw e
@@ -201,6 +203,7 @@ class AccountsPagingSource(
             capabilities = capabilities,
             verifiedOnly = verifiedOnly,
             hideDust = hideDust,
+			priceCurrency = priceCurrency,
         )
     }
 
@@ -232,6 +235,7 @@ class AccountsPagingSource(
         capabilities = capabilities,
         verifiedOnly = verifiedOnly,
         hideDust = hideDust,
+		priceCurrency = priceCurrency ?: currency,
     )
 
     override fun getRefreshKey(

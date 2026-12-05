@@ -75,6 +75,27 @@ class CurrencyFormatterTest {
         assertEquals("¥\u20091,234", CurrencyFormatter.formatFiatExact("JPY", BigDecimal("1234")).toString())
     }
 
+	@Test
+	fun tokenPriceUsesSelectedPrecisionAndPreservesSmallValues() {
+		CurrencyFormatter.setLocale(Locale.US)
+		val value = BigDecimal("1.23456789")
+		assertEquals(CurrencyFormatter.format("USD", value).toString(), CurrencyFormatter.formatTokenPrice("USD", value, null).toString())
+		for (precision in 2..8) {
+			val expected = value.setScale(precision, java.math.RoundingMode.HALF_EVEN).toPlainString()
+			assertEquals("$ $expected", CurrencyFormatter.formatTokenPrice("USD", value, precision).toString())
+		}
+		assertEquals("$ 1.200", CurrencyFormatter.formatTokenPrice("USD", BigDecimal("1.2"), 3).toString())
+		assertEquals("$ 0.000", CurrencyFormatter.formatTokenPrice("USD", BigDecimal.ZERO, 3).toString())
+		assertEquals("<$ 0.001", CurrencyFormatter.formatTokenPrice("USD", BigDecimal("0.0001"), 3).toString())
+		assertEquals("$ 0.001", CurrencyFormatter.formatTokenPrice("USD", BigDecimal("0.0006"), 3).toString())
+	}
+
+	@Test
+	fun tokenPriceFollowsLocale() {
+		CurrencyFormatter.setLocale(Locale.GERMANY)
+		assertEquals("1,200 €", CurrencyFormatter.formatTokenPrice("EUR", BigDecimal("1.2"), 3).toString())
+	}
+
     @Test
     fun percentFollowsTheFormatterLocale() {
         CurrencyFormatter.setLocale(Locale.GERMANY)
