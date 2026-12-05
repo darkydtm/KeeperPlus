@@ -334,7 +334,7 @@ class TokenViewModel(
 							CurrencyFormatter.formatFull(WalletCurrency.TS_USDE_TON_ETHENA.code, stakedBalance, WalletCurrency.TS_USDE_TON_ETHENA.decimals)
 						},
 						fiatFormat = stonfiBalance?.let { balance -> balanceRates?.convert(token.address, balance) }
-							?.let { CurrencyFormatter.format(currency, it, compact = true) }.orEmpty(),
+							?.let { CurrencyFormatter.format(currency, it, compact = true) } ?: "",
                         hiddenBalance = settingsRepository.hiddenBalances,
                     )
                 )
@@ -360,7 +360,7 @@ class TokenViewModel(
         items.add(
             Item.Balance(
 				balance = headerBalance?.let { CurrencyFormatter.formatFull(token.symbol, it, token.decimals) } ?: "-",
-				fiat = headerFiat?.let { CurrencyFormatter.format(currency, it) }.orEmpty(),
+				fiat = headerFiat?.let { CurrencyFormatter.format(currency, it) } ?: "",
                 iconUri = token.imageUri,
                 hiddenBalance = settingsRepository.hiddenBalances,
                 showNetwork = token.isUsdt || token.isTrc20,
