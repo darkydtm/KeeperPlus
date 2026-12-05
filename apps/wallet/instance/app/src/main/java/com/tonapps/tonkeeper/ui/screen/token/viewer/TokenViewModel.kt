@@ -38,6 +38,7 @@ import com.tonapps.wallet.data.token.entities.AccountTokenEntity
 import com.tonapps.wallet.localization.Localization
 import io.tonapi.models.AccountEvent
 import java.math.BigDecimal
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,11 +94,19 @@ class TokenViewModel(
 
 	private val balanceFlow = MutableStateFlow<Pair<WalletCurrency, List<AccountTokenEntity>>?>(null)
 	val tokensFlow = balanceFlow.filterNotNull().map { it.second }
-	private val balanceDataFlow = balanceFlow.filterNotNull().map { (currency, list) ->
+	private val balanceDataFlow = balanceFlow.filterNotNull().flatMapLatest { (currency, list) ->
 		val token = list.first { it.address == tokenAddress }
 		val staked = list.firstOrNull { it.isTsUSDe }
-		val rates = ratesRepository.getRates(wallet.network, currency, listOfNotNull(token.address, staked?.address))
-		Triple(currency to list, rates, tokenRepository.getEthena(wallet.accountId, wallet.id))
+		combine(
+			optionalDataFlow { ratesRepository.getRates(wallet.network, currency, listOfNotNull(token.address, staked?.address)) },
+			optionalDataFlow {
+				if (!usdeDisabled && ((!rawUsde && token.isUSDe) || token.isTsUSDe)) {
+					tokenRepository.getEthena(wallet.accountId, wallet.id, token.isUSDe)
+				} else {
+					null
+				}
+			}
+		) { rates, ethena -> Triple(currency to list, rates, ethena) }
 	}
 
     val tokenFlow =
@@ -127,11 +136,23 @@ class TokenViewModel(
     }.flatMapLatest { (token, currency, period) ->
         flow {
             emit(PriceData(currency, period, null, "", "", emptyList()))
-            val rates = runCatching { api.getRates(wallet.network, currency.code, listOf(token.address)) }.getOrNull()
+            val rates = try {
+				api.getRates(wallet.network, currency.code, listOf(token.address))
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				null
+			}
             val quote = rates?.get(token.address)
             val rate = quote?.prices?.get(currency.code)?.let { runCatching { Coins.of(BigDecimal(it)) }.getOrNull() }
             val chart = if (rate != null && !token.isStable && !token.isUsdt && !token.isTrc20 && !token.isUSDe) {
-                runCatching { loadChart(token, currency, period) }.getOrDefault(emptyList())
+                try {
+					loadChart(token, currency, period)
+				} catch (e: CancellationException) {
+					throw e
+				} catch (e: Exception) {
+					emptyList()
+				}
             } else {
                 emptyList()
             }
@@ -142,13 +163,12 @@ class TokenViewModel(
     private val scope = viewModelScope + Async.ioContext()
 
     private val trc20TransferDefaultFeesFlow =
-        combine(tokenFlow, settingsRepository.currencyFlow) { token, currency ->
-            if (token.isTrc20) {
-                emulationUseCase.getTrc20TransferDefaultFees(wallet, currency)
-            } else {
-                null
-            }
-        }.flowOn(Dispatchers.IO)
+        combine(tokenFlow, settingsRepository.currencyFlow) { token, currency -> token to currency }
+			.flatMapLatest { (token, currency) ->
+				optionalDataFlow {
+					if (token.isTrc20) emulationUseCase.getTrc20TransferDefaultFees(wallet, currency) else null
+				}
+			}.flowOn(Dispatchers.IO)
 
     init {
 		viewModelScope.launch(Dispatchers.IO) {
@@ -176,34 +196,52 @@ class TokenViewModel(
 		) { (balance, rates, ethena), price, _, (trc20DefaultFees, precision) ->
 			val (balanceCurrency, list) = balance
 			val token = list.firstOrNull { it.address == tokenAddress } ?: return@combine
-            buildItems(
-                token,
-                list,
-				balanceCurrency,
-                price,
-				rates,
-				ethena,
-                trc20DefaultFees,
-                precision
-            )
+			try {
+				buildItems(
+					token,
+					list,
+					balanceCurrency,
+					price,
+					rates,
+					ethena,
+					trc20DefaultFees,
+					precision
+				)
+			} catch (e: CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				if (_uiItemsFlow.value == null) setLoadError()
+			}
         }.launchIn(scope)
     }
 
 	private suspend fun getData(refresh: Boolean = false, currency: WalletCurrency = settingsRepository.currency) {
-        tronAddress = accountRepository.getTronAddressOrNull(wallet.id)
+		try {
+			val list = tokenRepository.get(currency, wallet.accountId, wallet.network, refresh = refresh)
+			val token = list?.firstOrNull { it.address == tokenAddress }
+			if (currency != settingsRepository.currency) return
+			if (list == null || token == null) {
+				if (balanceFlow.value == null) setLoadError()
+				return
+			}
+			balanceFlow.value = currency to list
+			tronAddress = accountRepository.getTronAddressOrNull(wallet.id)
+			loadHistory(token)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			if (currency == settingsRepository.currency) setLoadError()
+		}
+	}
 
-        val list = tokenRepository.get(
-			currency, wallet.accountId, wallet.network, refresh = refresh
-        ) ?: return
-        val token = list.firstOrNull { it.address == tokenAddress } ?: return
-
-        if (!rawUsde && token.isUSDe && !usdeDisabled) {
-            tokenRepository.getEthena(wallet.accountId, wallet.id, true)
-        }
-		if (currency != settingsRepository.currency) return
-		balanceFlow.value = currency to list
-        loadHistory(token)
-    }
+	private fun setLoadError() {
+		val history = _uiHistoryFlow.value
+		if (history.size == 1 && history.first() is HistoryItem.Loader) {
+			_uiHistoryFlow.value = mutableListOf(HistoryItem.Empty(context, Localization.error))
+		} else if (history.any { it is HistoryItem.Loader }) {
+			_uiHistoryFlow.value = history.filterNot { it is HistoryItem.Loader }.toMutableList()
+		}
+	}
 
     fun setChartPeriod(period: ChartPeriod) {
         if (period == chartPeriodFlow.value) return
@@ -251,7 +289,7 @@ class TokenViewModel(
         tokens: List<AccountTokenEntity>,
 		balanceCurrency: WalletCurrency,
         price: PriceData,
-		rates: RatesEntity,
+		rates: RatesEntity?,
         ethena: EthenaEntity?,
         trc20DefaultFees: Trc20TransferDefaultFees?,
         precision: Int?,
@@ -271,13 +309,13 @@ class TokenViewModel(
 
         if (token.isUSDe && !rawUsde) {
             val stonfiBalance = tokenTsUsde?.let {
-                rates.convert(
+                rates?.convert(
                     from = WalletCurrency.TS_USDE_TON_ETHENA,
                     value = it.balance.value,
                     to = WalletCurrency.USDE_TON_ETHENA
                 )
             } ?: Coins.ZERO
-            val stonfiFiat = rates.convert(token.address, stonfiBalance)
+            val stonfiFiat = rates?.convert(token.address, stonfiBalance) ?: Coins.ZERO
 
             headerBalance += stonfiBalance
 
@@ -305,7 +343,7 @@ class TokenViewModel(
             val stonfiMethod =
                 ethena?.methods?.firstOrNull { it.type == EthenaEntity.Method.Type.STONFI }
 
-            if (stonfiMethod != null && ethena != null) {
+            if (stonfiMethod != null && ethena != null && rates != null) {
                 balanceItems.add(
                     Item.EthenaBalance(
                         position = ListCell.Position.SINGLE,
@@ -331,7 +369,7 @@ class TokenViewModel(
             item.copy(position = ListCell.getPosition(balanceItems.size, index))
         }
 
-        val headerFiat = rates.convert(token.address, headerBalance)
+        val headerFiat = rates?.convert(token.address, headerBalance) ?: token.fiat
 
 		val batteryDisabled = api.getConfig(wallet.network).flags.disableBattery || !settingsRepository.isBatteryFeeEnabled
         val totalAvailableTransfers = if (batteryDisabled) {
@@ -485,7 +523,10 @@ class TokenViewModel(
     ) = withContext(Dispatchers.IO) {
         val accountEvents =
             eventsRepository.loadForToken(token.address, wallet.accountId, wallet.network, beforeLt)
-                ?: return@withContext
+                ?: run {
+					setLoadError()
+					return@withContext
+				}
         val walletEventItems = mapping(wallet, accountEvents.events)
         if (beforeLt == null) {
             if (walletEventItems.isNotEmpty()) {
@@ -515,7 +556,10 @@ class TokenViewModel(
         }
 
         val tronEvents = eventsRepository.loadTronEvents(tronAddress!!, wallet.id, beforeLt)
-            ?: return@withContext
+            ?: run {
+				setLoadError()
+				return@withContext
+			}
         val walletEventItems = historyHelper.tronMapping(
             wallet = wallet,
             tronAddress = tronAddress!!,
