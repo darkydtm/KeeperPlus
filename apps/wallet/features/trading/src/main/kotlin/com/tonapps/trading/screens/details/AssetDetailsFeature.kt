@@ -359,21 +359,6 @@ class AssetDetailsFeature(
             } else {
                 null
             }
-            val recentEvents = if (isMultichainWallet) {
-                null
-            } else {
-                loadTokenTransactions(details, tronAddress)
-            }
-            val recentActivities = if (isMultichainWallet) {
-                loadMcTokenActivities(walletId)
-            } else {
-                null
-            }
-            val recentActivitiesWallet = if (isMultichainWallet) {
-                walletId?.let { accountRepo.getWallet(it) }
-            } else {
-                null
-            }
             stakingBadge.value = loadStakingBadge(details)
             val isHidden = resolveAssetHidden(details, accountToken, account)
             val isFavorite = tradingRepository.isFavoriteAsset(assetId)
@@ -385,9 +370,9 @@ class AssetDetailsFeature(
                 hiddenBalances = settingsRepository.hiddenBalances,
                 accountToken = accountToken,
                 account = account,
-                recentEvents = recentEvents,
-                recentActivities = recentActivities,
-                recentActivitiesWallet = recentActivitiesWallet,
+				recentEvents = null,
+				recentActivities = null,
+				recentActivitiesWallet = null,
             )
 			val market = listedPerpMarket(details.asset)
 			if (generation != loadGeneration || priceCurrencyCode != settingsRepository.tokenPriceCurrency.code) return
