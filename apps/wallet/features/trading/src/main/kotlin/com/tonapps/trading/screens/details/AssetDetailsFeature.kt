@@ -329,7 +329,7 @@ class AssetDetailsFeature(
     private suspend fun load() {
 		val generation = ++loadGeneration
 		chartGeneration++
-		val period = obtainSpecificState<AssetDetailsState.Data>()?.chartPeriod ?: InitialChartPeriod
+		val period = (obtainState() as? AssetDetailsState.Data)?.chartPeriod ?: InitialChartPeriod
 		val priceCurrencyCode = settingsRepository.tokenPriceCurrency.code
         setState { AssetDetailsState.Loading }
         try {
