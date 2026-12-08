@@ -172,14 +172,48 @@ class AccountRepositoryCacheTest {
 		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
 		var response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "page2")
 		givenNetworkAnswer { response }
-		repository.fetchAccounts(WALLET_ID)
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "generation")
 		response = assetsResponse(FRESH_BALANCE).copy(assets = listOf(solUsdt(FRESH_BALANCE, SOL_PRIMARY_ADDRESS)))
-		repository.fetchAccounts(WALLET_ID, cursor = "page2")
+		repository.fetchAccounts(WALLET_ID, cursor = "page2", cacheGeneration = "generation")
 		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
 
 		val cached = newRepository().getCachedAccounts(WALLET_ID)
 
 		assertEquals(listOf(SOL_USDT_ID), cached?.accounts?.map { it.asset.id })
+	}
+
+	@Test
+	fun `old generation cannot append to a newer cached snapshot`() = runTest {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "same")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "old")
+		response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "same")
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "new")
+		response = assetsResponse(STALE_BALANCE).copy(assets = listOf(solUsdt(STALE_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "same", cacheGeneration = "old")
+
+		val cached = newRepository().getCachedAccounts(WALLET_ID)
+		assertEquals(listOf(TON_ASSET_ID), cached?.accounts?.map { it.asset.id })
+		assertEquals(FRESH_BALANCE, cached?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
+	fun `offline snapshot is limited to ten pages`() = runTest {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "1")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "generation")
+		for (page in 1..10) {
+			response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "${page + 1}")
+			repository.fetchAccounts(WALLET_ID, cursor = "$page", cacheGeneration = "generation")
+		}
+
+		assertEquals(10, newRepository().getCachedAccounts(WALLET_ID)?.accounts?.size)
 	}
 
 	@Test

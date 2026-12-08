@@ -73,6 +73,9 @@ private const val SYNC_MAX_ATTEMPTS = 10
 private const val BINDINGS_BATCH_LIMIT = 32
 
 private const val DISK_SNAPSHOT_REQUEST_NUMBER = 0L
+private const val MAX_ASSETS_CACHE_GENERATIONS = 64
+private const val MAX_ASSETS_CACHE_PAGES = 10
+private const val MAX_ASSETS_CACHE_BYTES = 1_048_576
 
 const val WALLET_ASSETS_PAGE_SIZE = 25
 
@@ -196,7 +199,10 @@ interface McAccountRepository {
         verifiedOnly: Boolean? = null,
         hideDust: Boolean? = null,
 		priceCurrency: String? = null,
+		cacheGeneration: String? = null,
     ): AccountsWithTotal
+
+	fun hiddenAssetIds(walletId: String): Set<String>
 
     suspend fun fetchWalletTotals(walletId: String, currency: String): WalletTotals
 
@@ -266,6 +272,15 @@ class AccountRepositoryImpl(
     private val requestCounter = AtomicLong()
 
     private val bindingsMutex = Mutex()
+	private val assetsCacheMutex = Mutex()
+	private val assetsCacheGenerations = LinkedHashMap<String, AssetsCacheGeneration>()
+
+	private data class AssetsCacheGeneration(
+		val id: String,
+		val requestNumber: Long,
+		val response: GetWalletAssets200Response? = null,
+		val pageCount: Int = 0,
+	)
 
     override fun refresh() {
         _refreshTrigger.tryEmit(Unit)
@@ -1070,6 +1085,7 @@ class AccountRepositoryImpl(
         verifiedOnly: Boolean?,
         hideDust: Boolean?,
 		priceCurrency: String?,
+		cacheGeneration: String?,
     ) = withContext(Dispatchers.IO) {
         val filters = settings.walletAssetsFilters(walletId)
         val currencyCode = currency ?: filters.currency
@@ -1077,6 +1093,21 @@ class AccountRepositoryImpl(
         val verifiedOnlyFilter = verifiedOnly ?: filters.verifiedOnly
         val hideDustFilter = hideDust ?: filters.hideDust
         val requestNumber = requestCounter.incrementAndGet()
+		val assetsCacheKey = walletAssetsCacheKey(
+			walletId, currencyCode, availableOnly, showHidden, showAll, query, network,
+			capabilities, verifiedOnlyFilter, hideDustFilter, priceCurrencyCode,
+		)
+		val generation = cacheGeneration ?: "request:$requestNumber"
+		if (cursor == null) {
+			assetsCacheMutex.withLock {
+				val current = assetsCacheGenerations[assetsCacheKey]
+				if (current == null || current.requestNumber < requestNumber) {
+					assetsCacheGenerations.remove(assetsCacheKey)
+					assetsCacheGenerations[assetsCacheKey] = AssetsCacheGeneration(generation, requestNumber)
+					if (assetsCacheGenerations.size > MAX_ASSETS_CACHE_GENERATIONS) assetsCacheGenerations.remove(assetsCacheGenerations.keys.first())
+				}
+			}
+		}
         val response = withRetry {
             api.multichain.wallets.getWalletAssets(
                 walletId = walletId,
@@ -1103,22 +1134,24 @@ class AccountRepositoryImpl(
             requestNumber = requestNumber,
         )
 
-        if (cursor == null) {
-            saveWalletAssetsResponseCache(
-                walletId = walletId,
-                currency = currencyCode,
-				priceCurrency = priceCurrencyCode,
-                availableOnly = availableOnly,
-                showHidden = showHidden,
-                showAll = showAll,
-                query = query,
-                network = network,
-                capabilities = capabilities,
-                verifiedOnly = verifiedOnlyFilter,
-                hideDust = hideDustFilter,
-                response = response,
-            )
-        }
+		assetsCacheMutex.withLock {
+			val current = assetsCacheGenerations[assetsCacheKey]
+			if (current != null && current.id == generation) {
+				val cachedResponse = when {
+					cursor == null -> response
+					cacheGeneration != null && current.pageCount < MAX_ASSETS_CACHE_PAGES && current.response != null && current.response.nextCursor == cursor ->
+						current.response.copy(assets = current.response.assets + response.assets, nextCursor = response.nextCursor)
+					else -> null
+				}
+				if (cachedResponse != null) {
+					val json = JsonResponseCache.encode(cachedResponse)
+					if (json.toByteArray(Charsets.UTF_8).size <= MAX_ASSETS_CACHE_BYTES) {
+						jsonCacheRepository.save(JsonResponseCacheScope.WALLET_ASSETS, assetsCacheKey, json, walletId)
+						assetsCacheGenerations[assetsCacheKey] = current.copy(response = cachedResponse, pageCount = current.pageCount + 1)
+					}
+				}
+			}
+		}
 
         accounts.copy(accounts = accounts.accounts
 			.map { latestFetchedOr(walletId, currencyCode, priceCurrencyCode, it).withLocalVisibility(walletId) }
@@ -1243,40 +1276,6 @@ class AccountRepositoryImpl(
         return fetched?.value ?: account
     }
 
-    private suspend fun saveWalletAssetsResponseCache(
-        walletId: String,
-        currency: String,
-		priceCurrency: String,
-        availableOnly: Boolean,
-        showHidden: Boolean,
-        showAll: Boolean,
-        query: String?,
-        network: String?,
-        capabilities: List<AssetCapability>?,
-        verifiedOnly: Boolean,
-        hideDust: Boolean,
-        response: GetWalletAssets200Response,
-    ) {
-        jsonCacheRepository.save(
-            scope = JsonResponseCacheScope.WALLET_ASSETS,
-            cacheKey = walletAssetsCacheKey(
-                walletId = walletId,
-                currency = currency,
-				priceCurrency = priceCurrency,
-                availableOnly = availableOnly,
-                showHidden = showHidden,
-                showAll = showAll,
-                query = query,
-                network = network,
-                capabilities = capabilities,
-                verifiedOnly = verifiedOnly,
-                hideDust = hideDust,
-            ),
-            json = JsonResponseCache.encode(response),
-            walletId = walletId,
-        )
-    }
-
     private suspend fun mapWalletAssetsResponse(
         walletId: String,
         currency: String,
@@ -1362,6 +1361,9 @@ class AccountRepositoryImpl(
     }
 
 	private fun hiddenAssetsKey(walletId: String) = "multichain_hidden_assets_$walletId"
+
+	override fun hiddenAssetIds(walletId: String): Set<String> =
+		settings.prefs.getStringSet(hiddenAssetsKey(walletId), emptySet()).orEmpty().toSet()
 
 	private fun isAssetHidden(walletId: String, assetId: String): Boolean =
 		settings.prefs.getStringSet(hiddenAssetsKey(walletId), emptySet()).orEmpty().contains(assetId)

@@ -43,6 +43,7 @@ dependencies {
     implementation(projects.apps.wallet.data.features)
 
     testImplementation(libs.junit)
+	testImplementation(libs.kotlin.bignum)
     testImplementation(libs.wallet.core.jvm)
 }
 

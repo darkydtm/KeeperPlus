@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 class AccountsPagingSource(
@@ -37,6 +38,7 @@ class AccountsPagingSource(
 ) : PagingSource<String, AccountWithDetails>() {
 
     private val sessionKey = buildSessionKey()
+	private var cacheGeneration = UUID.randomUUID().toString()
 
     private val loadedAssetIds = ConcurrentHashMap.newKeySet<String>()
 
@@ -69,10 +71,11 @@ class AccountsPagingSource(
         params: LoadParams<String>,
     ): LoadResult<String, AccountWithDetails> {
         if (params is LoadParams.Refresh) {
-            cacheSession.takePrefetched(sessionKey)?.let { prefetched ->
-                notifyTotalLoaded(prefetched)
-                onNetworkConfirmed?.invoke()
-                return prefetched.toPage()
+            cacheSession.takePrefetched(sessionKey, accountRepo.hiddenAssetIds(walletId))?.let { prefetched ->
+				cacheGeneration = prefetched.generation
+				notifyTotalLoaded(prefetched.result)
+				onNetworkConfirmed?.invoke()
+				return prefetched.result.toPage()
             }
 
             getCachedAccountsOrNull()?.let { cached ->
@@ -128,6 +131,7 @@ class AccountsPagingSource(
         refreshJob = scope.launch(Dispatchers.IO) {
             try {
                 val previous = getCachedAccountsOrNull()
+				val hiddenAssetIds = accountRepo.hiddenAssetIds(walletId)
                 val result = fetchFirstPage(pageSize)
 
                 if (invalid) {
@@ -141,7 +145,7 @@ class AccountsPagingSource(
 
                 cacheSession.setPrefetched(
                     sessionKey = sessionKey,
-                    result = result,
+                    result = AccountsPagingCacheSession.Prefetched(result, cacheGeneration, hiddenAssetIds),
                 )
 
                 invalidate()
@@ -180,6 +184,7 @@ class AccountsPagingSource(
     }
 
     private suspend fun fetchFirstPage(limit: Int): AccountsWithTotal {
+		cacheGeneration = UUID.randomUUID().toString()
         return fetchAccounts(
             cursor = null,
             limit = limit,
@@ -204,6 +209,7 @@ class AccountsPagingSource(
             verifiedOnly = verifiedOnly,
             hideDust = hideDust,
 			priceCurrency = priceCurrency,
+			cacheGeneration = cacheGeneration,
         )
     }
 
