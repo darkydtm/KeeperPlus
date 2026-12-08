@@ -41,9 +41,7 @@ import io.walletapi.models.Asset
 import io.walletapi.models.GetDeviceBindingsRequest
 import io.walletapi.models.GetWalletAssets200Response
 import io.walletapi.models.RegisterWalletsRequest
-import io.walletapi.models.SaveWalletAssetsFiltersRequest
 import io.walletapi.models.SyncStatus
-import io.walletapi.models.SaveWalletAssetsFiltersRequestChangesInner
 import io.walletapi.models.UnregisterWalletsRequest
 import io.walletapi.models.WalletAccount
 import io.walletapi.models.WalletPerps
@@ -58,6 +56,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -945,6 +945,7 @@ class AccountRepositoryImpl(
     ): AccountWithDetails? = withContext(Dispatchers.IO) {
         val currencyCode = currencyOverride ?: settings.currency.code
         val cached = _accounts[accountCacheKey(walletId, assetId, currencyCode)]?.value
+			?.withLocalVisibility(walletId)
         if (cached != null && !forceRefresh) {
             return@withContext cached
         }
@@ -1002,10 +1003,10 @@ class AccountRepositoryImpl(
                 balance = AccountBalanceEntity(available = balance),
                 asset = asset,
                 rate = item.price.toAssetRateEntity(currencyCode),
-                isHidden = item.isHidden,
+                isHidden = isAssetHidden(walletId, item.asset.assetId),
             ),
             requestNumber = requestNumber,
-        )
+        ).withLocalVisibility(walletId)
     }
 
     // The balance [account] holds of [assetId], or null when the list has no row of its.
@@ -1085,7 +1086,7 @@ class AccountRepositoryImpl(
                 cursor = cursor,
                 limit = limit,
                 availableOnly = availableOnly,
-                showHidden = showHidden,
+                showHidden = true,
                 showAll = showAll,
                 verifiedOnly = verifiedOnlyFilter,
                 hideDust = hideDustFilter,
@@ -1119,7 +1120,9 @@ class AccountRepositoryImpl(
             )
         }
 
-        accounts.copy(accounts = accounts.accounts.map { latestFetchedOr(walletId, currencyCode, priceCurrencyCode, it) })
+        accounts.copy(accounts = accounts.accounts
+			.map { latestFetchedOr(walletId, currencyCode, priceCurrencyCode, it).withLocalVisibility(walletId) }
+			.filter { showHidden || !it.isHidden })
     }
 
     override suspend fun fetchWalletTotals(walletId: String, currency: String) = withContext(Dispatchers.IO) {
@@ -1184,12 +1187,9 @@ class AccountRepositoryImpl(
             response = response,
             requestNumber = DISK_SNAPSHOT_REQUEST_NUMBER,
         )
-        when {
-            preferFetchedAccounts -> snapshot.copy(
-                accounts = snapshot.accounts.map { latestFetchedOr(walletId, currencyCode, priceCurrencyCode, it) },
-            )
-            else -> snapshot
-        }
+        snapshot.copy(accounts = snapshot.accounts.map {
+			if (preferFetchedAccounts) latestFetchedOr(walletId, currencyCode, priceCurrencyCode, it) else it
+		}.map { it.withLocalVisibility(walletId) }.filter { showHidden || !it.isHidden })
     }
 
     override fun observeCachedAccounts(query: WalletAssetsQuery): Flow<List<AccountWithDetails>> = jsonCacheRepository.observeJson(
@@ -1208,7 +1208,7 @@ class AccountRepositoryImpl(
             hideDust = query.hideDust,
         ),
         walletId = query.walletId,
-    ).mapNotNull { json ->
+    ).combine(_refreshTrigger.onStart { emit(Unit) }) { json, _ -> json }.mapNotNull { json ->
         if (json == null) {
             return@mapNotNull emptyList()
         }
@@ -1221,7 +1221,7 @@ class AccountRepositoryImpl(
 				priceCurrency = query.priceCurrency,
                 response = response,
                 requestNumber = DISK_SNAPSHOT_REQUEST_NUMBER,
-            ).accounts
+            ).accounts.filter { query.showHidden || !it.isHidden }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1323,7 +1323,7 @@ class AccountRepositoryImpl(
                 asset = asset,
                 rate = item.price.toAssetRateEntity(currency),
 				tokenPriceRate = item.price.toAssetRateEntity(priceCurrency),
-                isHidden = item.isHidden,
+                isHidden = isAssetHidden(walletId, item.asset.assetId),
             )
         }
 
@@ -1361,6 +1361,14 @@ class AccountRepositoryImpl(
         }
     }
 
+	private fun hiddenAssetsKey(walletId: String) = "multichain_hidden_assets_$walletId"
+
+	private fun isAssetHidden(walletId: String, assetId: String): Boolean =
+		settings.prefs.getStringSet(hiddenAssetsKey(walletId), emptySet()).orEmpty().contains(assetId)
+
+	private fun AccountWithDetails.withLocalVisibility(walletId: String): AccountWithDetails =
+		copy(isHidden = isAssetHidden(walletId, asset.id))
+
     override suspend fun setAssetVisibility(
         walletId: String,
         assetId: String,
@@ -1374,19 +1382,14 @@ class AccountRepositoryImpl(
         if (visibilityByAssetId.isEmpty()) {
             return@withContext Unit
         }
-        val changes = visibilityByAssetId.map { (assetId, visible) ->
-            val action = if (visible) {
-                SaveWalletAssetsFiltersRequestChangesInner.Action.show
-            } else {
-                SaveWalletAssetsFiltersRequestChangesInner.Action.hide
-            }
-            SaveWalletAssetsFiltersRequestChangesInner(assetId = assetId, action = action)
-        }
-        api.multichain.wallets.saveWalletAssetsFilters(
-            walletId,
-            SaveWalletAssetsFiltersRequest(changes = changes),
-            xWalletId = walletId,
-        )
+		synchronized(settings.prefs) {
+			val key = hiddenAssetsKey(walletId)
+			val hidden = settings.prefs.getStringSet(key, emptySet()).orEmpty().toMutableSet()
+			visibilityByAssetId.forEach { (assetId, visible) ->
+				if (visible) hidden.remove(assetId) else hidden.add(assetId)
+			}
+			settings.prefs.edit().putStringSet(key, hidden).apply()
+		}
         _refreshTrigger.tryEmit(Unit)
         Unit
     }

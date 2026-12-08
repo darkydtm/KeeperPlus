@@ -134,7 +134,7 @@ class AccountsPagingSource(
                     return@launch
                 }
 
-                if (previous == result) {
+                if (previous == result && result.nextCursor == null) {
                     onNetworkConfirmed?.invoke()
                     return@launch
                 }

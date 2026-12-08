@@ -1,5 +1,6 @@
 package com.tonapps.wallet.data.multichain.account
 
+import android.content.SharedPreferences
 import com.ionspin.kotlin.bignum.decimal.BigDecimal
 import com.tonapps.chainkit.core.chain.model.account.Address
 import com.tonapps.chainkit.core.chain.model.account.Chain
@@ -23,6 +24,8 @@ import io.walletapi.models.GetWalletAssets200Response
 import io.walletapi.models.WalletPerps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -59,8 +62,13 @@ class AccountRepositoryCacheTest {
     private val api = mockk<API>()
     private val jsonCacheRepository = mockk<JsonCacheRepository>()
     private val settings = mockk<SettingsRepository>()
+	private val preferences = mockk<SharedPreferences>()
+	private val editor = mockk<SharedPreferences.Editor>()
+	private val hiddenByKey = mutableMapOf<String, Set<String>>()
 
-    private val repository = AccountRepositoryImpl(
+    private val repository = newRepository()
+
+	private fun newRepository() = AccountRepositoryImpl(
         accountDao = mockk { coEvery { getAccountsByWalletId(WALLET_ID) } returns listOf(tonAccount, solAccount) },
         walletDao = mockk {
             coEvery { getWallet(WALLET_ID) } returns McWalletEntity(
@@ -84,6 +92,14 @@ class AccountRepositoryCacheTest {
     )
 
     init {
+		every { settings.prefs } returns preferences
+		every { preferences.getStringSet(any(), any()) } answers { hiddenByKey[firstArg()] ?: secondArg() }
+		every { preferences.edit() } returns editor
+		every { editor.putStringSet(any(), any()) } answers {
+			hiddenByKey[firstArg()] = secondArg<Set<String>>().toSet()
+			editor
+		}
+		every { editor.apply() } just Runs
         every { settings.currency.code } returns CURRENCY
         every { settings.isSafeModeEnabled(any(), any()) } returns false
         every { settings.hideDustAssets } returns false
@@ -98,6 +114,90 @@ class AccountRepositoryCacheTest {
 		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
 
 		verify(exactly = 0) { wallets.saveWalletAssetsFilters(any(), any(), any()) }
+	}
+
+	@Test
+	fun `local visibility filters network cached and single asset results`() = runTest {
+		givenNetworkBalance(FRESH_BALANCE)
+		givenDiskBalance(STALE_BALANCE)
+		givenSingleAsset(TON_ASSET_ID, tonAsset(FRESH_BALANCE).copy(isHidden = true))
+
+		assertEquals(false, repository.fetchAccount(WALLET_ID, TON_ASSET_ID)?.isHidden)
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+		assertEquals(true, repository.findAccount(WALLET_ID, TON_ASSET_ID)?.isHidden)
+		assertEquals(true, newRepository().fetchAccount(WALLET_ID, TON_ASSET_ID)?.isHidden)
+		assertEquals(emptyList<Any>(), repository.fetchAccounts(WALLET_ID).accounts)
+		assertEquals(true, repository.fetchAccounts(WALLET_ID, showHidden = true).accounts.single().isHidden)
+		assertEquals(emptyList<Any>(), repository.getCachedAccounts(WALLET_ID)?.accounts)
+		assertEquals(true, repository.getCachedAccounts(WALLET_ID, showHidden = true)?.accounts?.single()?.isHidden)
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = true)
+		assertEquals(false, repository.findAccount(WALLET_ID, TON_ASSET_ID)?.isHidden)
+		assertEquals(false, repository.fetchAccounts(WALLET_ID).accounts.single().isHidden)
+	}
+
+	@Test
+	fun `observed cached assets use local visibility`() = runTest {
+		every { jsonCacheRepository.observeJson(any(), any(), WALLET_ID) } returns
+			flowOf(JsonResponseCache.encode(assetsResponse(STALE_BALANCE)))
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+		val query = WalletAssetsQuery(WALLET_ID, CURRENCY, verifiedOnly = false, hideDust = false)
+
+		assertEquals(emptyList<Any>(), repository.observeCachedAccounts(query).first())
+		assertEquals(true, repository.observeCachedAccounts(query.copy(showHidden = true)).first().single().isHidden)
+	}
+
+	@Test
+	fun `server hidden asset is visible without local preference`() = runTest {
+		givenNetworkAnswer { assetsResponse(FRESH_BALANCE).copy(assets = listOf(tonAsset(FRESH_BALANCE).copy(isHidden = true))) }
+
+		val page = repository.fetchAccounts(WALLET_ID)
+
+		assertEquals(false, page.accounts.single().isHidden)
+		verify {
+			api.multichain.wallets.getWalletAssets(
+				walletId = WALLET_ID, currencies = any(), assetIds = any(), capabilities = any(),
+				chain = any(), network = any(), search = any(), availableOnly = any(), showHidden = true,
+				showAll = false, verifiedOnly = any(), hideDust = any(), limit = any(), cursor = any(), xWalletId = any(),
+			)
+		}
+	}
+
+	@Test
+	fun `hidden assets do not discard the next cursor`() = runTest {
+		givenNetworkAnswer { assetsResponse(FRESH_BALANCE).copy(nextCursor = "next") }
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+
+		val page = repository.fetchAccounts(WALLET_ID)
+
+		assertEquals(emptyList<Any>(), page.accounts)
+		assertEquals("next", page.nextCursor)
+	}
+
+	@Test
+	fun `late list response uses the newest local visibility`() = runBlocking {
+		val started = CountDownLatch(1)
+		val release = CountDownLatch(1)
+		givenNetworkAnswer {
+			started.countDown()
+			release.await()
+			assetsResponse(FRESH_BALANCE)
+		}
+		val result = async(Dispatchers.IO) { repository.fetchAccounts(WALLET_ID, showHidden = true) }
+		started.await()
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+		release.countDown()
+
+		assertEquals(true, result.await().accounts.single().isHidden)
+		assertEquals(true, repository.findAccount(WALLET_ID, TON_ASSET_ID)?.isHidden)
+	}
+
+	@Test
+	fun `visibility preferences are isolated by wallet`() = runTest {
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+		assertEquals(setOf(TON_ASSET_ID), hiddenByKey["multichain_hidden_assets_$WALLET_ID"])
+		repository.setAssetVisibility("another", TON_ASSET_ID, visible = true)
+		assertEquals(setOf(TON_ASSET_ID), hiddenByKey["multichain_hidden_assets_$WALLET_ID"])
+		assertEquals(emptySet<String>(), hiddenByKey["multichain_hidden_assets_another"])
 	}
 
     @Test

@@ -118,8 +118,6 @@ class StakeViewerViewModel(
 			try {
 				if (wallet.type == WalletType.Multichain) {
 					mcAccountRepository.setAssetVisibility(wallet.id, actions.assetId, visible = actions.hidden)
-					val account = mcAccountRepository.fetchAccount(wallet.id, actions.assetId, currency.code)
-					check(account?.isHidden == !actions.hidden)
 				} else {
 					settingsRepository.setTokenHidden(wallet.id, actions.address, !actions.hidden)
 					check(settingsRepository.getTokenPrefs(wallet.id, actions.address).isHidden == !actions.hidden)
