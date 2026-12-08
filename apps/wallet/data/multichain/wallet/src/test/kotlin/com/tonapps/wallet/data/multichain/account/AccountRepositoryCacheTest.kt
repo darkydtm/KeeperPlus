@@ -186,6 +186,41 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
+	fun `independent first page does not interrupt active paging snapshot`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "next")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "paging")
+		repository.fetchAccounts(WALLET_ID)
+		response = assetsResponse(FRESH_BALANCE).copy(assets = listOf(solUsdt(FRESH_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "next", cacheGeneration = "paging")
+
+		assertEquals(listOf(TON_ASSET_ID, SOL_USDT_ID), newRepository().getCachedAccounts(WALLET_ID)?.accounts?.map { it.asset.id })
+	}
+
+	@Test
+	fun `cache read failure does not discard a successful network response`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		givenNetworkBalance(FRESH_BALANCE)
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } throws IllegalStateException("cache unavailable")
+
+		val result = repository.fetchAccounts(WALLET_ID)
+
+		assertEquals(FRESH_BALANCE, result.accounts.single().balance.available)
+	}
+
+	@Test
+	fun `cancellation while reading cache cancels successful network fetch`() {
+		givenNetworkBalance(FRESH_BALANCE)
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } throws kotlinx.coroutines.CancellationException("cancelled")
+
+		assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+			runBlocking { repository.fetchAccounts(WALLET_ID) }
+		}
+	}
+
+	@Test
 	fun `first page refresh keeps a complete offline snapshot`() = runTest {
 		val saved = mutableMapOf<String, String>()
 		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
