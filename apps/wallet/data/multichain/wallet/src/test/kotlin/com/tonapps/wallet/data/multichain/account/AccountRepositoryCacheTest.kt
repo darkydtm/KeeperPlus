@@ -94,7 +94,7 @@ class AccountRepositoryCacheTest {
 
     init {
 		every { settings.prefs } returns preferences
-		every { preferences.getStringSet(any(), any()) } answers { hiddenByKey[firstArg()] ?: secondArg() }
+		every { preferences.getStringSet(any(), any()) } answers { hiddenByKey[firstArg()]?.toMutableSet() ?: mutableSetOf() }
 		every { preferences.edit() } returns editor
 		every { editor.putStringSet(any(), any()) } answers {
 			hiddenByKey[firstArg()] = secondArg<Set<String>>().toSet()
