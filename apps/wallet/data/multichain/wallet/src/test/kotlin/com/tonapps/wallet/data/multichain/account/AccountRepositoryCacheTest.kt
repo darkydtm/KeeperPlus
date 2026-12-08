@@ -90,6 +90,15 @@ class AccountRepositoryCacheTest {
         coEvery { jsonCacheRepository.save(any(), any(), any(), any()) } just Runs
     }
 
+	@Test
+	fun `hiding an asset does not send visibility to the server`() = runTest {
+		every { api.multichain.wallets.saveWalletAssetsFilters(any(), any(), any()) } just Runs
+
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+
+		verify(exactly = 0) { api.multichain.wallets.saveWalletAssetsFilters(any(), any(), any()) }
+	}
+
     @Test
     fun `disk snapshot read after a network fetch keeps the network balance`() = runTest {
         givenNetworkBalance(FRESH_BALANCE)

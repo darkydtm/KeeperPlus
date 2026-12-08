@@ -48,6 +48,10 @@ jobs:
             echo '::error::Gradle failed; GitHub Packages dependencies require access to both configured repositories.'
             exit 1
           }
+      - name: Run multichain wallet tests
+        env:
+          ANDROID_USER_HOME: ${{ runner.temp }}/android-untrusted
+        run: ./gradlew -q --no-configuration-cache :apps:wallet:data:multichain:wallet:testDebugUnitTest --tests 'com.tonapps.wallet.data.multichain.account.AccountRepositoryCacheTest'
       - name: Require executed host tests
         run: |
           python3 - <<'PYTEST'
