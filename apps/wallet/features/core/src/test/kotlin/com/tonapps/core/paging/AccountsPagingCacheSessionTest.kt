@@ -13,24 +13,32 @@ class AccountsPagingCacheSessionTest {
 	@Test
 	fun `prefetch is discarded when an asset is hidden`() {
 		val session = AccountsPagingCacheSession()
-		session.setPrefetched("wallet", AccountsPagingCacheSession.Prefetched(page, "generation", emptySet()))
+		session.setPrefetched("wallet", AccountsPagingCacheSession.Prefetched(page, "generation", 0))
 
-		assertNull(session.takePrefetched("wallet", setOf("asset")))
+		assertNull(session.takePrefetched("wallet", 1))
 	}
 
 	@Test
 	fun `prefetch is discarded when an asset is shown`() {
 		val session = AccountsPagingCacheSession()
-		session.setPrefetched("wallet", AccountsPagingCacheSession.Prefetched(page, "generation", setOf("asset")))
+		session.setPrefetched("wallet", AccountsPagingCacheSession.Prefetched(page, "generation", 1))
 
-		assertNull(session.takePrefetched("wallet", emptySet()))
+		assertNull(session.takePrefetched("wallet", 2))
+	}
+
+	@Test
+	fun `prefetch is discarded after visibility changes twice`() {
+		val session = AccountsPagingCacheSession()
+		session.setPrefetched("wallet", AccountsPagingCacheSession.Prefetched(page, "generation", 0))
+
+		assertNull(session.takePrefetched("wallet", 2))
 	}
 
 	@Test
 	fun `matching prefetch retains its generation`() {
 		val session = AccountsPagingCacheSession()
-		session.setPrefetched("wallet", AccountsPagingCacheSession.Prefetched(page, "generation", emptySet()))
+		session.setPrefetched("wallet", AccountsPagingCacheSession.Prefetched(page, "generation", 0))
 
-		assertEquals("generation", session.takePrefetched("wallet", emptySet())?.generation)
+		assertEquals("generation", session.takePrefetched("wallet", 0)?.generation)
 	}
 }

@@ -71,11 +71,14 @@ class AccountsPagingSource(
         params: LoadParams<String>,
     ): LoadResult<String, AccountWithDetails> {
         if (params is LoadParams.Refresh) {
-            cacheSession.takePrefetched(sessionKey, accountRepo.hiddenAssetIds(walletId))?.let { prefetched ->
-				cacheGeneration = prefetched.generation
-				notifyTotalLoaded(prefetched.result)
-				onNetworkConfirmed?.invoke()
-				return prefetched.result.toPage()
+			val visibilityVersion = accountRepo.assetVisibilityVersion()
+            cacheSession.takePrefetched(sessionKey, visibilityVersion)?.let { prefetched ->
+				if (accountRepo.assetVisibilityVersion() == visibilityVersion) {
+					cacheGeneration = prefetched.generation
+					notifyTotalLoaded(prefetched.result)
+					onNetworkConfirmed?.invoke()
+					return prefetched.result.toPage()
+				}
             }
 
             getCachedAccountsOrNull()?.let { cached ->
@@ -131,7 +134,7 @@ class AccountsPagingSource(
         refreshJob = scope.launch(Dispatchers.IO) {
             try {
                 val previous = getCachedAccountsOrNull()
-				val hiddenAssetIds = accountRepo.hiddenAssetIds(walletId)
+				val visibilityVersion = accountRepo.assetVisibilityVersion()
                 val result = fetchFirstPage(pageSize)
 
                 if (invalid) {
@@ -145,7 +148,7 @@ class AccountsPagingSource(
 
                 cacheSession.setPrefetched(
                     sessionKey = sessionKey,
-                    result = AccountsPagingCacheSession.Prefetched(result, cacheGeneration, hiddenAssetIds),
+                    result = AccountsPagingCacheSession.Prefetched(result, cacheGeneration, visibilityVersion),
                 )
 
                 invalidate()

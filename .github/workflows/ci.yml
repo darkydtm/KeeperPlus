@@ -52,6 +52,10 @@ jobs:
         env:
           ANDROID_USER_HOME: ${{ runner.temp }}/android-untrusted
         run: ./gradlew -q --no-configuration-cache :apps:wallet:data:multichain:wallet:testDebugUnitTest
+      - name: Run paging cache session tests
+        env:
+          ANDROID_USER_HOME: ${{ runner.temp }}/android-untrusted
+        run: ./gradlew -q --no-configuration-cache :apps:wallet:features:core:testDebugUnitTest --tests 'com.tonapps.core.paging.AccountsPagingCacheSessionTest'
       - name: Require executed host tests
         run: |
           python3 - <<'PYTEST'
@@ -75,6 +79,16 @@ jobs:
           if executed != 1:
               raise SystemExit('::error::Multichain visibility regression test did not execute exactly once')
           print(f'Multichain visibility regression tests executed: {executed}')
+          reports = list(Path('apps/wallet/features/core/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          executed = sum(
+              1 for report in reports for case in ET.parse(report).getroot().iter('testcase')
+              if case.find('skipped') is None
+              and case.get('classname') == 'com.tonapps.core.paging.AccountsPagingCacheSessionTest'
+              and case.get('name') == 'prefetch is discarded when an asset is hidden'
+          )
+          if executed != 1:
+              raise SystemExit('::error::Paging cache regression test did not execute exactly once')
+          print(f'Paging cache regression tests executed: {executed}')
           PYTEST
       - name: Upload JUnit results
         if: always()

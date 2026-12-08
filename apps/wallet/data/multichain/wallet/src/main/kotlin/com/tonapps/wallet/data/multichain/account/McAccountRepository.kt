@@ -202,7 +202,7 @@ interface McAccountRepository {
 		cacheGeneration: String? = null,
     ): AccountsWithTotal
 
-	fun hiddenAssetIds(walletId: String): Set<String>
+	fun assetVisibilityVersion(): Long
 
     suspend fun fetchWalletTotals(walletId: String, currency: String): WalletTotals
 
@@ -270,6 +270,7 @@ class AccountRepositoryImpl(
 
     private var _accounts = ConcurrentHashMap<String, CachedAccount>()
     private val requestCounter = AtomicLong()
+	private val visibilityVersion = AtomicLong()
 
     private val bindingsMutex = Mutex()
 	private val assetsCacheMutex = Mutex()
@@ -278,8 +279,9 @@ class AccountRepositoryImpl(
 	private data class AssetsCacheGeneration(
 		val id: String,
 		val requestNumber: Long,
-		val response: GetWalletAssets200Response? = null,
-		val pageCount: Int = 0,
+		val response: GetWalletAssets200Response,
+		val pageCount: Int,
+		val minimumAssets: Int,
 	)
 
     override fun refresh() {
@@ -1098,16 +1100,6 @@ class AccountRepositoryImpl(
 			capabilities, verifiedOnlyFilter, hideDustFilter, priceCurrencyCode,
 		)
 		val generation = cacheGeneration ?: "request:$requestNumber"
-		if (cursor == null) {
-			assetsCacheMutex.withLock {
-				val current = assetsCacheGenerations[assetsCacheKey]
-				if (current == null || current.requestNumber < requestNumber) {
-					assetsCacheGenerations.remove(assetsCacheKey)
-					assetsCacheGenerations[assetsCacheKey] = AssetsCacheGeneration(generation, requestNumber)
-					if (assetsCacheGenerations.size > MAX_ASSETS_CACHE_GENERATIONS) assetsCacheGenerations.remove(assetsCacheGenerations.keys.first())
-				}
-			}
-		}
         val response = withRetry {
             api.multichain.wallets.getWalletAssets(
                 walletId = walletId,
@@ -1136,19 +1128,29 @@ class AccountRepositoryImpl(
 
 		assetsCacheMutex.withLock {
 			val current = assetsCacheGenerations[assetsCacheKey]
-			if (current != null && current.id == generation) {
-				val cachedResponse = when {
-					cursor == null -> response
-					cacheGeneration != null && current.pageCount < MAX_ASSETS_CACHE_PAGES && current.response != null && current.response.nextCursor == cursor ->
-						current.response.copy(assets = current.response.assets + response.assets, nextCursor = response.nextCursor)
-					else -> null
+			val candidate = when {
+				cursor == null && (current == null || current.requestNumber < requestNumber) -> {
+					val previous = jsonCacheRepository.getJson(JsonResponseCacheScope.WALLET_ASSETS, assetsCacheKey, walletId)
+						?.let { JsonResponseCache.decode<GetWalletAssets200Response>(it) }
+					AssetsCacheGeneration(generation, requestNumber, response, 1, previous?.assets?.size ?: 0)
 				}
-				if (cachedResponse != null) {
-					val json = JsonResponseCache.encode(cachedResponse)
-					if (json.toByteArray(Charsets.UTF_8).size <= MAX_ASSETS_CACHE_BYTES) {
+				cursor != null && cacheGeneration != null && current != null && current.id == generation &&
+					current.pageCount < MAX_ASSETS_CACHE_PAGES && current.response.nextCursor == cursor ->
+					current.copy(
+						response = current.response.copy(assets = current.response.assets + response.assets, nextCursor = response.nextCursor),
+						pageCount = current.pageCount + 1,
+					)
+				else -> null
+			}
+			if (candidate != null) {
+				val json = JsonResponseCache.encode(candidate.response)
+				if (json.toByteArray(Charsets.UTF_8).size <= MAX_ASSETS_CACHE_BYTES) {
+					if (candidate.response.nextCursor.isBlank() || candidate.response.assets.size >= candidate.minimumAssets) {
 						jsonCacheRepository.save(JsonResponseCacheScope.WALLET_ASSETS, assetsCacheKey, json, walletId)
-						assetsCacheGenerations[assetsCacheKey] = current.copy(response = cachedResponse, pageCount = current.pageCount + 1)
 					}
+					assetsCacheGenerations.remove(assetsCacheKey)
+					assetsCacheGenerations[assetsCacheKey] = candidate
+					if (assetsCacheGenerations.size > MAX_ASSETS_CACHE_GENERATIONS) assetsCacheGenerations.remove(assetsCacheGenerations.keys.first())
 				}
 			}
 		}
@@ -1362,8 +1364,7 @@ class AccountRepositoryImpl(
 
 	private fun hiddenAssetsKey(walletId: String) = "multichain_hidden_assets_$walletId"
 
-	override fun hiddenAssetIds(walletId: String): Set<String> =
-		settings.prefs.getStringSet(hiddenAssetsKey(walletId), emptySet()).orEmpty().toSet()
+	override fun assetVisibilityVersion(): Long = synchronized(settings.prefs) { visibilityVersion.get() }
 
 	private fun isAssetHidden(walletId: String, assetId: String): Boolean =
 		settings.prefs.getStringSet(hiddenAssetsKey(walletId), emptySet()).orEmpty().contains(assetId)
@@ -1391,6 +1392,7 @@ class AccountRepositoryImpl(
 				if (visible) hidden.remove(assetId) else hidden.add(assetId)
 			}
 			settings.prefs.edit().putStringSet(key, hidden).apply()
+			visibilityVersion.incrementAndGet()
 		}
         _refreshTrigger.tryEmit(Unit)
         Unit

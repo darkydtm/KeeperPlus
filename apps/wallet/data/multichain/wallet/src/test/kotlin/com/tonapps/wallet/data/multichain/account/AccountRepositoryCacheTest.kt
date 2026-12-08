@@ -33,7 +33,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.TimeUnit
 
 class AccountRepositoryCacheTest {
@@ -104,6 +106,7 @@ class AccountRepositoryCacheTest {
         every { settings.currency.code } returns CURRENCY
         every { settings.isSafeModeEnabled(any(), any()) } returns false
         every { settings.hideDustAssets } returns false
+		coEvery { jsonCacheRepository.getJson(any(), any(), any()) } returns null
         coEvery { jsonCacheRepository.save(any(), any(), any(), any()) } just Runs
     }
 
@@ -183,6 +186,53 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
+	fun `first page refresh keeps a complete offline snapshot`() = runTest {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "next")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "old")
+		response = assetsResponse(STALE_BALANCE).copy(assets = listOf(solUsdt(STALE_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "next", cacheGeneration = "old")
+		response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "next")
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "new")
+
+		assertEquals(listOf(TON_ASSET_ID, SOL_USDT_ID), newRepository().getCachedAccounts(WALLET_ID)?.accounts?.map { it.asset.id })
+	}
+
+	@Test
+	fun `failed newer request does not prevent older success from being cached`() = runBlocking {
+		val saved = java.util.concurrent.ConcurrentHashMap<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		val started = CountDownLatch(1)
+		val release = CountDownLatch(1)
+		val calls = AtomicInteger()
+		givenNetworkAnswer {
+			if (calls.incrementAndGet() == 1) {
+				started.countDown()
+				check(release.await(10, TimeUnit.SECONDS))
+				assetsResponse(FRESH_BALANCE)
+			} else {
+				throw IOException("offline")
+			}
+		}
+		val older = async(Dispatchers.IO) { repository.fetchAccounts(WALLET_ID, cacheGeneration = "old") }
+		try {
+			check(started.await(10, TimeUnit.SECONDS))
+			assertThrows(Exception::class.java) {
+				runBlocking { repository.fetchAccounts(WALLET_ID, cacheGeneration = "new") }
+			}
+		} finally {
+			release.countDown()
+		}
+		older.await()
+
+		assertEquals(FRESH_BALANCE, newRepository().getCachedAccounts(WALLET_ID)?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
 	fun `old generation cannot append to a newer cached snapshot`() = runTest {
 		val saved = mutableMapOf<String, String>()
 		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
@@ -246,6 +296,15 @@ class AccountRepositoryCacheTest {
 
 		assertEquals(true, result.await().accounts.single().isHidden)
 		assertEquals(true, repository.findAccount(WALLET_ID, TON_ASSET_ID)?.isHidden)
+	}
+
+	@Test
+	fun `visibility version changes after hiding and showing the same asset`() = runTest {
+		val initial = repository.assetVisibilityVersion()
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = true)
+
+		assertEquals(initial + 2, repository.assetVisibilityVersion())
 	}
 
 	@Test

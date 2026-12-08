@@ -7,7 +7,7 @@ class AccountsPagingCacheSession {
 	data class Prefetched(
 		val result: AccountsWithTotal,
 		val generation: String,
-		val hiddenAssetIds: Set<String>,
+		val visibilityVersion: Long,
 	)
 
     private val prefetchedResults =
@@ -22,8 +22,8 @@ class AccountsPagingCacheSession {
 
     fun takePrefetched(
         sessionKey: String,
-		hiddenAssetIds: Set<String>,
+		visibilityVersion: Long,
     ): Prefetched? {
-        return prefetchedResults.remove(sessionKey)?.takeIf { it.hiddenAssetIds == hiddenAssetIds }
+        return prefetchedResults.remove(sessionKey)?.takeIf { it.visibilityVersion == visibilityVersion }
     }
 }
