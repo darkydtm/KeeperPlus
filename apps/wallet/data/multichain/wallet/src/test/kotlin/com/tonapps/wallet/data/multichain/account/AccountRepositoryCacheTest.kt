@@ -163,6 +163,25 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
+	fun `offline cache includes loaded later pages after hiding the first page`() = runTest {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers {
+			saved[secondArg()] = thirdArg()
+		}
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "page2")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID)
+		response = assetsResponse(FRESH_BALANCE).copy(assets = listOf(solUsdt(FRESH_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "page2")
+		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+
+		val cached = newRepository().getCachedAccounts(WALLET_ID)
+
+		assertEquals(listOf(SOL_USDT_ID), cached?.accounts?.map { it.asset.id })
+	}
+
+	@Test
 	fun `hidden assets do not discard the next cursor`() = runTest {
 		givenNetworkAnswer { assetsResponse(FRESH_BALANCE).copy(nextCursor = "next") }
 		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
