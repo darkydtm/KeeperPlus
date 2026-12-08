@@ -34,6 +34,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AccountRepositoryCacheTest {
 
@@ -136,7 +137,7 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
-	fun `observed cached assets use local visibility`() = runTest {
+	fun `observed cached assets use local visibility`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
 		every { jsonCacheRepository.observeJson(any(), any(), WALLET_ID) } returns
 			flowOf(JsonResponseCache.encode(assetsResponse(STALE_BALANCE)))
 		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
@@ -163,7 +164,7 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
-	fun `offline cache includes loaded later pages after hiding the first page`() = runTest {
+	fun `offline cache includes loaded later pages after hiding the first page`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
 		val saved = mutableMapOf<String, String>()
 		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers {
 			saved[secondArg()] = thirdArg()
@@ -198,13 +199,16 @@ class AccountRepositoryCacheTest {
 		val release = CountDownLatch(1)
 		givenNetworkAnswer {
 			started.countDown()
-			release.await()
+			check(release.await(10, TimeUnit.SECONDS))
 			assetsResponse(FRESH_BALANCE)
 		}
 		val result = async(Dispatchers.IO) { repository.fetchAccounts(WALLET_ID, showHidden = true) }
-		started.await()
-		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
-		release.countDown()
+		try {
+			check(started.await(10, TimeUnit.SECONDS))
+			repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
+		} finally {
+			release.countDown()
+		}
 
 		assertEquals(true, result.await().accounts.single().isHidden)
 		assertEquals(true, repository.findAccount(WALLET_ID, TON_ASSET_ID)?.isHidden)
@@ -273,7 +277,7 @@ class AccountRepositoryCacheTest {
         val releaseList = CountDownLatch(1)
         givenNetworkAnswer {
             listStarted.countDown()
-            releaseList.await()
+			check(releaseList.await(10, TimeUnit.SECONDS))
             assetsResponse(STALE_BALANCE)
         }
         every {
@@ -287,9 +291,12 @@ class AccountRepositoryCacheTest {
         } returns tonAsset(FRESH_BALANCE)
 
         val list = async(Dispatchers.IO) { repository.fetchAccounts(WALLET_ID) }
-        listStarted.await()
-        repository.findAccount(WALLET_ID, TON_ASSET_ID, forceRefresh = true)
-        releaseList.countDown()
+		try {
+			check(listStarted.await(10, TimeUnit.SECONDS))
+			repository.findAccount(WALLET_ID, TON_ASSET_ID, forceRefresh = true)
+		} finally {
+			releaseList.countDown()
+		}
         val page = list.await()
 
         assertEquals(FRESH_BALANCE, page.accounts.single().balance.available)
