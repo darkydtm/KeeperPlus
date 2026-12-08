@@ -92,11 +92,12 @@ class AccountRepositoryCacheTest {
 
 	@Test
 	fun `hiding an asset does not send visibility to the server`() = runTest {
-		every { api.multichain.wallets.saveWalletAssetsFilters(any(), any(), any()) } just Runs
+		val wallets = api.multichain.wallets
+		every { wallets.saveWalletAssetsFilters(any(), any(), any()) } just Runs
 
 		repository.setAssetVisibility(WALLET_ID, TON_ASSET_ID, visible = false)
 
-		verify(exactly = 0) { api.multichain.wallets.saveWalletAssetsFilters(any(), any(), any()) }
+		verify(exactly = 0) { wallets.saveWalletAssetsFilters(any(), any(), any()) }
 	}
 
     @Test
