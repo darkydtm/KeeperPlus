@@ -306,6 +306,28 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
+	fun `paging cache recovers after a failed page write`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		val saved = mutableMapOf<String, String>()
+		var writes = 0
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers {
+			writes++
+			if (writes == 2) throw IllegalStateException("cache unavailable")
+			saved[secondArg()] = thirdArg()
+		}
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "p2")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "paging")
+		response = assetsResponse(STALE_BALANCE).copy(assets = listOf(solUsdt(STALE_BALANCE, SOL_PRIMARY_ADDRESS)), nextCursor = "p3")
+		repository.fetchAccounts(WALLET_ID, cursor = "p2", cacheGeneration = "paging")
+		response = assetsResponse(FRESH_BALANCE)
+		repository.fetchAccounts(WALLET_ID, cursor = "p3", cacheGeneration = "paging")
+
+		assertEquals(3, writes)
+		assertEquals(listOf(TON_ASSET_ID, SOL_USDT_ID, TON_ASSET_ID), newRepository().getCachedAccounts(WALLET_ID)?.accounts?.map { it.asset.id })
+	}
+
+	@Test
 	fun `cancellation while writing cache cancels successful network fetch`() {
 		givenNetworkBalance(FRESH_BALANCE)
 		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } throws kotlinx.coroutines.CancellationException("cancelled")
