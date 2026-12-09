@@ -201,6 +201,60 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
+	fun `complete independent refresh replaces an interrupted page snapshot`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "next")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "interrupted")
+		response = assetsResponse(FRESH_BALANCE)
+
+		repository.fetchAccounts(WALLET_ID)
+
+		assertEquals(FRESH_BALANCE, newRepository().getCachedAccounts(WALLET_ID)?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
+	fun `older paging response does not overwrite a newer complete snapshot`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "next")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "old")
+		response = assetsResponse(FRESH_BALANCE)
+		repository.fetchAccounts(WALLET_ID)
+		response = assetsResponse(STALE_BALANCE).copy(assets = listOf(solUsdt(STALE_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "next", cacheGeneration = "old")
+
+		val cached = newRepository().getCachedAccounts(WALLET_ID)
+		assertEquals(listOf(TON_ASSET_ID), cached?.accounts?.map { it.asset.id })
+		assertEquals(FRESH_BALANCE, cached?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
+	fun `incomplete refresh keeps the full snapshot after the page limit`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "1")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "paging")
+		for (page in 1..9) {
+			response = assetsResponse(STALE_BALANCE).copy(nextCursor = "${page + 1}")
+			repository.fetchAccounts(WALLET_ID, cursor = "$page", cacheGeneration = "paging")
+		}
+		response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "1")
+
+		repository.fetchAccounts(WALLET_ID)
+
+		val cached = newRepository().getCachedAccounts(WALLET_ID)
+		assertEquals(10, cached?.accounts?.size)
+		assertEquals(STALE_BALANCE, cached?.accounts?.first()?.balance?.available)
+	}
+
+	@Test
 	fun `cache read failure does not discard a successful network response`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
 		givenNetworkBalance(FRESH_BALANCE)
 		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } throws IllegalStateException("cache unavailable")
