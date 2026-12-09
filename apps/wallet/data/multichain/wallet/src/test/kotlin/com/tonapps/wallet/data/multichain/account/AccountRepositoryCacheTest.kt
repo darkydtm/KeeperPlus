@@ -234,6 +234,88 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
+	fun `newer complete snapshot replaces a completed older paging snapshot`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "next")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "old")
+		response = assetsResponse(STALE_BALANCE).copy(assets = listOf(solUsdt(STALE_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "next", cacheGeneration = "old")
+		response = assetsResponse(FRESH_BALANCE)
+		repository.fetchAccounts(WALLET_ID)
+
+		val cached = newRepository().getCachedAccounts(WALLET_ID)
+		assertEquals(listOf(TON_ASSET_ID), cached?.accounts?.map { it.asset.id })
+		assertEquals(FRESH_BALANCE, cached?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
+	fun `late intermediate first page cannot overwrite a newer complete snapshot`() = runBlocking {
+		val saved = java.util.concurrent.ConcurrentHashMap<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		val started = CountDownLatch(1)
+		val release = CountDownLatch(1)
+		val calls = AtomicInteger()
+		givenNetworkAnswer {
+			when (calls.incrementAndGet()) {
+				1 -> assetsResponse(STALE_BALANCE).copy(nextCursor = "next")
+				2 -> {
+					started.countDown()
+					check(release.await(10, TimeUnit.SECONDS))
+					assetsResponse(STALE_BALANCE)
+				}
+				else -> assetsResponse(FRESH_BALANCE)
+			}
+		}
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "paging")
+		val delayed = async(Dispatchers.IO) { repository.fetchAccounts(WALLET_ID) }
+		try {
+			check(started.await(10, TimeUnit.SECONDS))
+			repository.fetchAccounts(WALLET_ID)
+		} finally {
+			release.countDown()
+		}
+		delayed.await()
+
+		assertEquals(FRESH_BALANCE, newRepository().getCachedAccounts(WALLET_ID)?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
+	fun `incomplete refresh does not replace a complete snapshot of equal size`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		val saved = mutableMapOf<String, String>()
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE)
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID)
+		response = assetsResponse(FRESH_BALANCE).copy(nextCursor = "next")
+		repository.fetchAccounts(WALLET_ID)
+
+		assertEquals(STALE_BALANCE, newRepository().getCachedAccounts(WALLET_ID)?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
+	fun `cache write failure does not discard a successful network response`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
+		givenNetworkBalance(FRESH_BALANCE)
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } throws IllegalStateException("cache unavailable")
+
+		assertEquals(FRESH_BALANCE, repository.fetchAccounts(WALLET_ID).accounts.single().balance.available)
+	}
+
+	@Test
+	fun `cancellation while writing cache cancels successful network fetch`() {
+		givenNetworkBalance(FRESH_BALANCE)
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } throws kotlinx.coroutines.CancellationException("cancelled")
+
+		assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+			runBlocking { repository.fetchAccounts(WALLET_ID) }
+		}
+	}
+
+	@Test
 	fun `incomplete refresh keeps the full snapshot after the page limit`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
 		val saved = mutableMapOf<String, String>()
 		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers { saved[secondArg()] = thirdArg() }
