@@ -306,6 +306,54 @@ class AccountRepositoryCacheTest {
 	}
 
 	@Test
+	fun `cancellation after cache upsert prevents an older paging snapshot from replacing it`() = runBlocking {
+		val saved = mutableMapOf<String, String>()
+		var writes = 0
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers {
+			writes++
+			saved[secondArg()] = thirdArg()
+			if (writes == 2) throw kotlinx.coroutines.CancellationException("cancelled after upsert")
+		}
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "next")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "paging")
+		response = assetsResponse(FRESH_BALANCE)
+		assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+			runBlocking { repository.fetchAccounts(WALLET_ID) }
+		}
+		response = assetsResponse(STALE_BALANCE).copy(assets = listOf(solUsdt(STALE_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "next", cacheGeneration = "paging")
+
+		assertEquals(2, writes)
+		assertEquals(FRESH_BALANCE, newRepository().getCachedAccounts(WALLET_ID)?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
+	fun `cancellation after paging upsert prevents an older generation from replacing it`() = runBlocking {
+		val saved = mutableMapOf<String, String>()
+		var writes = 0
+		coEvery { jsonCacheRepository.save(any(), any(), any(), WALLET_ID) } answers {
+			writes++
+			saved[secondArg()] = thirdArg()
+			if (writes == 2) throw kotlinx.coroutines.CancellationException("cancelled after upsert")
+		}
+		coEvery { jsonCacheRepository.getJson(any(), any(), WALLET_ID) } answers { saved[secondArg()] }
+		var response = assetsResponse(STALE_BALANCE).copy(nextCursor = "next")
+		givenNetworkAnswer { response }
+		repository.fetchAccounts(WALLET_ID, cacheGeneration = "old")
+		response = assetsResponse(FRESH_BALANCE)
+		assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+			runBlocking { repository.fetchAccounts(WALLET_ID, cacheGeneration = "new") }
+		}
+		response = assetsResponse(STALE_BALANCE).copy(assets = listOf(solUsdt(STALE_BALANCE, SOL_PRIMARY_ADDRESS)))
+		repository.fetchAccounts(WALLET_ID, cursor = "next", cacheGeneration = "old")
+
+		assertEquals(2, writes)
+		assertEquals(FRESH_BALANCE, newRepository().getCachedAccounts(WALLET_ID)?.accounts?.single()?.balance?.available)
+	}
+
+	@Test
 	fun `paging cache recovers after a failed page write`() = runTest(timeout = kotlin.time.Duration.parse("10s")) {
 		val saved = mutableMapOf<String, String>()
 		var writes = 0
