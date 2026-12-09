@@ -282,6 +282,8 @@ class AccountRepositoryImpl(
 		val response: GetWalletAssets200Response,
 		val pageCount: Int,
 		val minimumAssets: Int,
+		val previousComplete: Boolean,
+		val superseded: Boolean = false,
 	)
 
     override fun refresh() {
@@ -1130,12 +1132,17 @@ class AccountRepositoryImpl(
 			val current = assetsCacheGenerations[assetsCacheKey]
 			val candidate = when {
 				cursor == null && (current == null || current.requestNumber < requestNumber) -> {
-					val previous = jsonCacheRepository.getJson(JsonResponseCacheScope.WALLET_ASSETS, assetsCacheKey, walletId)
-						?.let { JsonResponseCache.decode<GetWalletAssets200Response>(it) }
-					AssetsCacheGeneration(generation, requestNumber, response, 1, previous?.assets?.size ?: 0)
+					val previous = try {
+						jsonCacheRepository.getJson(JsonResponseCacheScope.WALLET_ASSETS, assetsCacheKey, walletId)
+					} catch (e: CancellationException) {
+						throw e
+					} catch (_: Exception) {
+						return@withLock
+					}?.let { JsonResponseCache.decode<GetWalletAssets200Response>(it) }
+					AssetsCacheGeneration(generation, requestNumber, response, 1, previous?.assets?.size ?: 0, previous?.nextCursor?.isBlank() == true)
 				}
 				cursor != null && cacheGeneration != null && current != null && current.id == generation &&
-					current.pageCount < MAX_ASSETS_CACHE_PAGES && current.response.nextCursor == cursor ->
+					!current.superseded && current.pageCount < MAX_ASSETS_CACHE_PAGES && current.response.nextCursor == cursor ->
 					current.copy(
 						response = current.response.copy(assets = current.response.assets + response.assets, nextCursor = response.nextCursor),
 						pageCount = current.pageCount + 1,
@@ -1145,12 +1152,33 @@ class AccountRepositoryImpl(
 			if (candidate != null) {
 				val json = JsonResponseCache.encode(candidate.response)
 				if (json.toByteArray(Charsets.UTF_8).size <= MAX_ASSETS_CACHE_BYTES) {
-					if (candidate.response.nextCursor.isBlank() || candidate.response.assets.size >= candidate.minimumAssets) {
-						jsonCacheRepository.save(JsonResponseCacheScope.WALLET_ASSETS, assetsCacheKey, json, walletId)
+					if (candidate.response.nextCursor.isBlank() ||
+						(!candidate.previousComplete && candidate.response.assets.size >= candidate.minimumAssets)
+					) {
+						val reserved = if (cacheGeneration == null) {
+							current?.copy(
+								requestNumber = requestNumber,
+								superseded = current.superseded || candidate.response.nextCursor.isBlank(),
+							) ?: candidate
+						} else {
+							candidate
+						}
+						assetsCacheGenerations.remove(assetsCacheKey)
+						assetsCacheGenerations[assetsCacheKey] = reserved
+						if (assetsCacheGenerations.size > MAX_ASSETS_CACHE_GENERATIONS) assetsCacheGenerations.remove(assetsCacheGenerations.keys.first())
+						try {
+							jsonCacheRepository.save(JsonResponseCacheScope.WALLET_ASSETS, assetsCacheKey, json, walletId)
+						} catch (e: CancellationException) {
+							throw e
+						} catch (_: Exception) {
+							if (cacheGeneration == null) return@withLock
+						}
 					}
-					assetsCacheGenerations.remove(assetsCacheKey)
-					assetsCacheGenerations[assetsCacheKey] = candidate
-					if (assetsCacheGenerations.size > MAX_ASSETS_CACHE_GENERATIONS) assetsCacheGenerations.remove(assetsCacheGenerations.keys.first())
+					if (cacheGeneration != null || current == null) {
+						assetsCacheGenerations.remove(assetsCacheKey)
+						assetsCacheGenerations[assetsCacheKey] = candidate
+						if (assetsCacheGenerations.size > MAX_ASSETS_CACHE_GENERATIONS) assetsCacheGenerations.remove(assetsCacheGenerations.keys.first())
+					}
 				}
 			}
 		}
